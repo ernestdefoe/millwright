@@ -40,6 +40,10 @@ class PermissionsTest extends TestCase
 
     protected function tearDown(): void
     {
+        // Skipped as root before setUp() made the directory: nothing to remove.
+        if (! isset($this->dir)) {
+            return;
+        }
         exec('chmod -R u+w '.escapeshellarg($this->dir).'; rm -rf '.escapeshellarg($this->dir));
     }
 
