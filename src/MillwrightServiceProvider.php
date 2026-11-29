@@ -9,11 +9,11 @@ use ErnestDefoe\Millwright\Run\StepRunner;
 use ErnestDefoe\Millwright\Run\StepsFactory;
 use ErnestDefoe\Millwright\Work\ComposerStepsFactory;
 use ErnestDefoe\Millwright\Work\Forum;
-use GuzzleHttp\Client;
 use Flarum\Foundation\AbstractServiceProvider;
 use Flarum\Foundation\Config;
 use Flarum\Foundation\Paths;
 use Flarum\Locale\TranslatorInterface;
+use GuzzleHttp\Client;
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Psr\Log\LoggerInterface;
 

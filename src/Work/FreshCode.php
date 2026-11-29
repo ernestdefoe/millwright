@@ -29,7 +29,6 @@ use Flarum\Locale\TranslatorInterface;
  */
 class FreshCode
 {
-
     public function __construct(
         protected TranslatorInterface $translator,
         protected string $workDir,

@@ -3,8 +3,8 @@
 namespace ErnestDefoe\Millwright\Work;
 
 use ErnestDefoe\Millwright\Apply\Tree;
-use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Config\JsonFile;
+use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Plan\Change;
 use ErnestDefoe\Millwright\Plan\LockDiff;
 use ErnestDefoe\Millwright\Plan\LockedPrereleases;

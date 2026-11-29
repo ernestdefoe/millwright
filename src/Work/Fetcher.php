@@ -2,9 +2,9 @@
 
 namespace ErnestDefoe\Millwright\Work;
 
-use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Apply\Tree;
 use ErnestDefoe\Millwright\Config\AuthTokens;
+use ErnestDefoe\Millwright\Host\StateFile;
 use Flarum\Locale\TranslatorInterface;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\GuzzleException;

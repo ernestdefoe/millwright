@@ -3,6 +3,7 @@
 namespace ErnestDefoe\Millwright\Discover;
 
 use ErnestDefoe\Millwright\Host\StateFile;
+
 /**
  * A small on-disk cache with an expiry.
  *

@@ -2,9 +2,9 @@
 
 namespace ErnestDefoe\Millwright\Work;
 
-use ErnestDefoe\Millwright\Host\Web;
 use ErnestDefoe\Millwright\Config\AuthTokens;
 use ErnestDefoe\Millwright\Config\Repositories;
+use ErnestDefoe\Millwright\Host\Web;
 
 /**
  * Versions for packages Packagist has never heard of.

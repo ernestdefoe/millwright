@@ -2,11 +2,11 @@
 
 namespace ErnestDefoe\Millwright\Api\Controller;
 
-use RuntimeException;
 use Flarum\Http\RequestUtil;
 use Illuminate\Support\Arr;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use RuntimeException;
 
 /** How long rollback copies are kept: the last N days and the last N runs. */
 class TrashSettingsController extends TrashController

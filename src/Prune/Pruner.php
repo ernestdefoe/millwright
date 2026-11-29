@@ -2,8 +2,8 @@
 
 namespace ErnestDefoe\Millwright\Prune;
 
-use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Apply\Journal;
+use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Plan\Change;
 use ErnestDefoe\Millwright\Run\Run;
 use Flarum\Locale\TranslatorInterface;

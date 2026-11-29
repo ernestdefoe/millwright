@@ -3,6 +3,7 @@
 namespace ErnestDefoe\Millwright\Prune;
 
 use ErnestDefoe\Millwright\Host\StateFile;
+
 /**
  * How long rollback copies are kept, and when they were last tidied.
  *

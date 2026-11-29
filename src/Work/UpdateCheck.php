@@ -2,15 +2,15 @@
 
 namespace ErnestDefoe\Millwright\Work;
 
-use RuntimeException;
-use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Config\AuthTokens;
 use ErnestDefoe\Millwright\Config\JsonFile;
 use ErnestDefoe\Millwright\Config\Repositories;
 use ErnestDefoe\Millwright\Config\StabilityRule;
 use ErnestDefoe\Millwright\Discover\Compatibility;
+use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Host\Web;
 use Flarum\Locale\TranslatorInterface;
+use RuntimeException;
 
 /**
  * Whether anything newer exists, asked cheaply.

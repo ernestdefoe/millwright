@@ -2,17 +2,17 @@
 
 namespace ErnestDefoe\Millwright\Console;
 
+use ErnestDefoe\Millwright\Exception\RefusedException;
+use ErnestDefoe\Millwright\Host\Capability;
 use ErnestDefoe\Millwright\Host\PhpBinary;
 use ErnestDefoe\Millwright\Host\StateFile;
-use ErnestDefoe\Millwright\Exception\RefusedException;
-use ErnestDefoe\Millwright\Run\Starter;
-use ErnestDefoe\Millwright\Plan\PackageName;
 use ErnestDefoe\Millwright\Host\Web;
-use ErnestDefoe\Millwright\Host\Capability;
 use ErnestDefoe\Millwright\Plan\Nightly;
+use ErnestDefoe\Millwright\Plan\PackageName;
 use ErnestDefoe\Millwright\Plan\Repin;
 use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Run\RunStore;
+use ErnestDefoe\Millwright\Run\Starter;
 use ErnestDefoe\Millwright\Run\StepRunner;
 use ErnestDefoe\Millwright\Work\UpdateCheck;
 use ErnestDefoe\Millwright\Work\WorkDir;

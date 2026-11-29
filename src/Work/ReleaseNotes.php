@@ -2,12 +2,12 @@
 
 namespace ErnestDefoe\Millwright\Work;
 
-use ErnestDefoe\Millwright\Host\StateFile;
-use ErnestDefoe\Millwright\Host\Web;
 use DOMDocument;
 use DOMElement;
 use DOMNode;
 use ErnestDefoe\Millwright\Config\AuthTokens;
+use ErnestDefoe\Millwright\Host\StateFile;
+use ErnestDefoe\Millwright\Host\Web;
 
 /**
  * What an update gives you: every GitHub release between the installed version

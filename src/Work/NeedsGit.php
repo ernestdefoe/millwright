@@ -2,8 +2,8 @@
 
 namespace ErnestDefoe\Millwright\Work;
 
-use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Config\Repositories;
+use ErnestDefoe\Millwright\Host\StateFile;
 use Flarum\Locale\TranslatorInterface;
 
 /**

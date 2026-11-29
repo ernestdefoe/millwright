@@ -28,7 +28,6 @@ class Web
     {
     }
 
-
     /**
      * One GET with a credential for exactly that host, or none: the body,
      * or null for anything else. Never throws: a host without a working

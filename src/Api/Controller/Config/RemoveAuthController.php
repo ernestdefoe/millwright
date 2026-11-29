@@ -2,8 +2,8 @@
 
 namespace ErnestDefoe\Millwright\Api\Controller\Config;
 
-use ErnestDefoe\Millwright\Config\ConfigState;
 use ErnestDefoe\Millwright\Config\AuthTokens;
+use ErnestDefoe\Millwright\Config\ConfigState;
 use ErnestDefoe\Millwright\Run\RunStore;
 use Flarum\Locale\TranslatorInterface;
 use Illuminate\Support\Arr;
