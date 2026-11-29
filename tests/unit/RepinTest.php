@@ -4,11 +4,10 @@ namespace ErnestDefoe\Millwright\Tests\Unit;
 
 use ErnestDefoe\Millwright\Api\Controller\StartController;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
-use ErnestDefoe\Millwright\Work\ComposerSteps;
-use ErnestDefoe\Millwright\Work\WorkDir;
 use ErnestDefoe\Millwright\Tests\unit\Fakes;
-use ErnestDefoe\Millwright\Work\Planner;
 use ErnestDefoe\Millwright\Work\ComposerRunner;
+use ErnestDefoe\Millwright\Work\Planner;
+use ErnestDefoe\Millwright\Work\WorkDir;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 

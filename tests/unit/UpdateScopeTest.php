@@ -3,10 +3,9 @@
 namespace ErnestDefoe\Millwright\Tests\Unit;
 
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
-use ErnestDefoe\Millwright\Work\ComposerSteps;
 use ErnestDefoe\Millwright\Tests\unit\Fakes;
-use ErnestDefoe\Millwright\Work\Planner;
 use ErnestDefoe\Millwright\Work\ComposerRunner;
+use ErnestDefoe\Millwright\Work\Planner;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 

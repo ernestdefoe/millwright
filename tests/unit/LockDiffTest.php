@@ -114,5 +114,4 @@ class LockDiffTest extends TestCase
         $this->assertArrayHasKey('a/normal', $sources);
         $this->assertArrayNotHasKey('a/local', $sources);
     }
-
 }

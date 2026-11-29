@@ -2,10 +2,9 @@
 
 namespace ErnestDefoe\Millwright\Tests\Unit;
 
-use ErnestDefoe\Millwright\Tests\unit\Fakes;
-
 use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
+use ErnestDefoe\Millwright\Tests\unit\Fakes;
 use ErnestDefoe\Millwright\Work\ComposerStepsFactory;
 use Flarum\Foundation\Config;
 use Flarum\Foundation\Paths;
