@@ -2,13 +2,9 @@
 
 namespace ErnestDefoe\Millwright\Tests\Unit;
 
-use ErnestDefoe\Millwright\Apply\Applier;
-use ErnestDefoe\Millwright\Apply\Journal;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
-use ErnestDefoe\Millwright\Work\ComposerRunner;
-use ErnestDefoe\Millwright\Work\ComposerSteps;
-use ErnestDefoe\Millwright\Work\Fetcher;
 use ErnestDefoe\Millwright\Tests\unit\Fakes;
+use ErnestDefoe\Millwright\Work\ComposerRunner;
 use ErnestDefoe\Millwright\Work\SiteCheck;
 use PHPUnit\Framework\TestCase;
 

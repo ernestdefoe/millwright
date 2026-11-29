@@ -2,20 +2,16 @@
 
 namespace ErnestDefoe\Millwright\Tests\Unit;
 
-use ErnestDefoe\Millwright\Apply\Applier;
-use ErnestDefoe\Millwright\Apply\Journal;
 use ErnestDefoe\Millwright\Apply\Tree;
 use ErnestDefoe\Millwright\Host\PhpBinary;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
+use ErnestDefoe\Millwright\Tests\unit\Fakes;
 use ErnestDefoe\Millwright\Work\ComposerRunner;
-use ErnestDefoe\Millwright\Work\ComposerSteps;
-use ErnestDefoe\Millwright\Work\Fetcher;
+use ErnestDefoe\Millwright\Work\Finaliser;
+use ErnestDefoe\Millwright\Work\Planner;
+use ErnestDefoe\Millwright\Work\SiteCheck;
 use Illuminate\Container\Container;
 use Illuminate\Database\ConnectionInterface;
-use ErnestDefoe\Millwright\Tests\unit\Fakes;
-use ErnestDefoe\Millwright\Work\SiteCheck;
-use ErnestDefoe\Millwright\Work\Planner;
-use ErnestDefoe\Millwright\Work\Finaliser;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 

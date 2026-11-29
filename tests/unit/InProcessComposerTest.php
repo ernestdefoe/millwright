@@ -2,8 +2,6 @@
 
 namespace ErnestDefoe\Millwright\Tests\Unit;
 
-use ErnestDefoe\Millwright\Apply\Applier;
-use ErnestDefoe\Millwright\Apply\Journal;
 use ErnestDefoe\Millwright\Host\Opcache;
 use ErnestDefoe\Millwright\Host\PhpBinary;
 use ErnestDefoe\Millwright\Run\NeedsWebRequest;
@@ -13,13 +11,12 @@ use ErnestDefoe\Millwright\Run\RunStore;
 use ErnestDefoe\Millwright\Run\StepRunner;
 use ErnestDefoe\Millwright\Run\Steps;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
+use ErnestDefoe\Millwright\Tests\unit\Fakes;
 use ErnestDefoe\Millwright\Work\ComposerRunner;
 use ErnestDefoe\Millwright\Work\ComposerSteps;
-use ErnestDefoe\Millwright\Work\Fetcher;
 use ErnestDefoe\Millwright\Work\FreshCode;
 use ErnestDefoe\Millwright\Work\InProcess;
 use ErnestDefoe\Millwright\Work\NeedsGit;
-use ErnestDefoe\Millwright\Tests\unit\Fakes;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
