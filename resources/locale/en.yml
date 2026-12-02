@@ -237,6 +237,7 @@ ernestdefoe-millwright:
         check_the_site: Checking the site
         work_out_what_changes: Working out what changes
         check_file_permissions: Checking file permissions
+        put_the_new_files_in_place: Putting the new files in place
         register: Updating Composer's records
         migrations: Running database migrations
         assets: Publishing assets
@@ -279,6 +280,19 @@ ernestdefoe-millwright:
         This page has failed to reach the forum {count} times in a row. The update
         itself is unaffected — it keeps its place on disk — and this will keep
         trying.
+      poll_paused: >-
+        This page stopped trying after failing to reach the forum {count} times in a
+        row. The update keeps its place on disk, and the forum carries it on by
+        itself. Press Keep trying to watch it again.
+      keep_trying: Keep trying
+      swapping_now: >-
+        The new files are going in. The forum answers again in a few seconds.
+      stop: Stop the update
+      stop_confirm: >-
+        Stop this update after the step it is on? Anything it already changed stays
+        changed until you press Undo.
+      stopping: Stopping…
+      stop_failed: The update could not be stopped.
 
     composer:
       title: Sources
@@ -603,6 +617,8 @@ ernestdefoe-millwright:
       prerelease_allowed: "{package} required as {constraint}, so its installed pre-release stays allowed"
       pinned_to: "{package} is pinned to {constraint}"
       registered: "Composer now knows about the change"
+      register_next_request: "Composer's records are rebuilt at the start of the next request, before the forum loads"
+      swapped: "{count, plural, one {# package} other {# packages}} put in place"
       reread_done: "The web server has re-read the new files."
       resolve_failed: "Composer could not work out an update:"
       resolve_gave_up: "Nothing was changed. {how} — {attempts} times in a row, before Composer finished working out this update."
@@ -782,6 +798,8 @@ ernestdefoe-millwright:
       no_worker: "There is no background worker on this forum, so keep this page open until it finishes. It will pick up where it left off if you do close it."
       nothing_to_undo: "nothing to undo"
       put_back: "Put back automatically: {undone}"
+      stop_while_swapping: "The new files are going in right now, which takes a few seconds. Stop is available again once they are in."
+      stopped_by: "Stopped by {name}"
       queue_worker: "queue worker"
       rolled_back: "Rolled back: {undone}"
       starting: "Starting"

@@ -1,7 +1,8 @@
 import app from 'flarum/admin/app';
 import apiUrl from '../apiUrl';
-import { alertError } from '../errors';
-import { pollOutcome, runIsOver, shouldPoll } from '../runState';
+import { alertError, errorPayload } from '../errors';
+import { isSwappingAnswer, pollOutcome, runIsLive, runIsOver, shouldPoll } from '../runState';
+import { confirmStop, stopRun } from '../stopRun';
 import type { RollbackPayload, Run, StatePayload, StepPayload } from '../types';
 import Component, { type ComponentAttrs } from 'flarum/common/Component';
 import Button from 'flarum/common/components/Button';
@@ -16,6 +17,7 @@ const STEPS = [
   'check_the_site',
   'work_out_what_changes',
   'check_file_permissions',
+  'put_the_new_files_in_place',
   'register',
   'migrations',
   'assets',
@@ -82,6 +84,10 @@ export default class RunPanel extends Component<RunPanelAttrs> {
 
   /** The run the loop is following, so a new one starts with a clean slate. */
   private following: string | null = null;
+  /** Stopped trying after PAUSE_AFTER failures (Keep trying starts again); the forum said "files going in". */
+  private paused = false;
+  private swapping = false;
+  private stopping = false;
 
   oncreate(vnode: Mithril.VnodeDOM<RunPanelAttrs, this>) {
     super.oncreate(vnode);
@@ -109,9 +115,11 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       this.watching = false;
       this.lastStatus = null;
       this.outcome = pollOutcome(null, 0);
+      this.paused = false;
+      this.swapping = false;
     }
 
-    if (!this.rollingBack && shouldPoll(run, this.polling)) {
+    if (!this.rollingBack && !this.paused && shouldPoll(run, this.polling)) {
       this.poll();
     }
   }
@@ -209,7 +217,20 @@ export default class RunPanel extends Component<RunPanelAttrs> {
 
         {this.attrs.rollbackNote ? <div className="Millwright-next">{this.attrs.rollbackNote}</div> : null}
 
-        {this.misses > 2 && !done && !failed && !rolled ? (
+        {this.swapping && !done && !failed && !rolled ? (
+          <div className="Millwright-next">{app.translator.trans('ernestdefoe-millwright.admin.run.swapping_now')}</div>
+        ) : null}
+
+        {this.paused && !done && !failed && !rolled ? (
+          <div className="Millwright-stall">
+            {app.translator.trans('ernestdefoe-millwright.admin.run.poll_paused', { count: this.misses })}{' '}
+            <Button className="Button Button--link" onclick={() => this.keepTrying()}>
+              {app.translator.trans('ernestdefoe-millwright.admin.run.keep_trying')}
+            </Button>
+          </div>
+        ) : null}
+
+        {this.misses > 2 && !this.paused && !done && !failed && !rolled ? (
           <div className="Millwright-stall">
             {/*
              * Says WHICH problem. A 400 or 401 here is an expired session —
@@ -250,6 +271,14 @@ export default class RunPanel extends Component<RunPanelAttrs> {
          * back" sat first, as a full button, and read to a tester like a
          * cleanup of leftover files (ClaudiusH, 2026-10-07).
          */}
+        {runIsLive(run) ? (
+          <div className="Millwright-runActions">
+            <Button className="Button Button--link Millwright-undo" disabled={this.stopping} onclick={() => confirmStop(() => this.stop())}>
+              {this.stopping ? app.translator.trans('ernestdefoe-millwright.admin.run.stopping') : app.translator.trans('ernestdefoe-millwright.admin.run.stop')}
+            </Button>
+          </div>
+        ) : null}
+
         {done || rolled || failed ? (
           <div className="Millwright-runActions">
             <Button className="Button" onclick={() => this.attrs.ondismiss()}>
@@ -378,9 +407,16 @@ export default class RunPanel extends Component<RunPanelAttrs> {
     if (!this.polling) return;
 
     app
-      .request<StepPayload>({ method: 'POST', url: apiUrl() + '/millwright/step' })
+      .request<StepPayload>({
+        method: 'POST',
+        url: apiUrl() + '/millwright/step',
+        // A failed poll is counted and, after a few, explained in the panel itself. Flarum's
+        // own alert for each one stacked red errors at the foot of the page (SpikeNit, d/83).
+        errorHandler: () => {},
+      })
       .then((data) => {
         this.misses = 0;
+        this.swapping = false;
         this.attrs.onprogress(data);
 
         if (data.idle) {
@@ -400,9 +436,25 @@ export default class RunPanel extends Component<RunPanelAttrs> {
          * next one picks up where the last left off. Backing off keeps a
          * struggling host from being hammered while it recovers.
          */
+        if (isSwappingAnswer(e?.status ?? null, errorPayload(e))) {
+          this.swapping = true;
+          m.redraw();
+          setTimeout(() => this.tick(), 1500);
+          return;
+        }
+
+        this.swapping = false;
         this.misses++;
         this.lastStatus = e?.status ?? null;
         this.outcome = pollOutcome(this.lastStatus, this.misses);
+
+        if (this.outcome.action === 'pause') {
+          // Said on screen, with Keep trying: never "continuing" silently.
+          this.polling = false;
+          this.paused = true;
+          m.redraw();
+          return;
+        }
 
         /*
          * Driving the run and WATCHING it are two different jobs, and only
@@ -459,6 +511,33 @@ export default class RunPanel extends Component<RunPanelAttrs> {
   }
 
   /** Undoing a run that worked is asked for, and says whether the database goes back too. */
+  keepTrying() {
+    this.paused = false;
+    this.misses = 0;
+    this.outcome = pollOutcome(null, 0);
+    this.poll();
+  }
+
+  stop() {
+    this.stopping = true;
+    m.redraw();
+    stopRun()
+      .then((data) => {
+        this.stopping = false;
+        this.attrs.onprogress(data);
+
+        if (runIsOver(data.run)) {
+          this.polling = false;
+          this.attrs.ondone(data.run);
+        }
+        m.redraw();
+      })
+      .catch(() => {
+        this.stopping = false;
+        m.redraw();
+      });
+  }
+
   confirmRollback(run: Run) {
     const count = run.migrations?.length || 0;
 

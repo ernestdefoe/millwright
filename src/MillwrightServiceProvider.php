@@ -99,4 +99,22 @@ class MillwrightServiceProvider extends AbstractServiceProvider
             );
         });
     }
+
+    /**
+     * Carry on an update nobody is driving, after this request's response has
+     * gone out. See Continuation. One stat per web request when no update is
+     * running.
+     */
+    public function boot(): void
+    {
+        if (PHP_SAPI === 'cli' || ! \ErnestDefoe\Millwright\Run\Continuation::canFinishResponseEarly()) {
+            return;
+        }
+
+        $id = \ErnestDefoe\Millwright\Run\Continuation::due(StorageDir::of($this->container->make(Paths::class)->storage).'/runs', time());
+
+        if ($id !== null) {
+            $this->container->make(\ErnestDefoe\Millwright\Run\Continuation::class)->afterResponse($id);
+        }
+    }
 }

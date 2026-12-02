@@ -19,6 +19,8 @@
 #   tests/env-matrix/run.sh                       # on this machine (needs Docker)
 #   tests/env-matrix/run.sh --remote root@host    # pack this checkout, run there
 #   options: --only fiab,zip   --keep   --package acpl/mobile-tab --from 2.0.0-beta.12
+#            --batch  (40 extensions at once instead: see batch.sh)
+#            --self-update  (with --batch: start on Packagist's Millwright and update it to this tree first)
 #            --constraint '*'  (the requirement left in composer.json; default '>=<from>')
 #            --zip-url <url>   (default: the newest 2.x package Flarum publishes)
 #
@@ -37,12 +39,17 @@ CONSTRAINT=""
 ZIP_URL=""
 CODE=""
 REMOTE=""
+BATCH=0
+SELF_UPDATE=0
+SELF_VERSION=1.25.10
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --remote)  REMOTE=$2; shift ;;
     --only)    ONLY=$2; shift ;;
     --keep)    KEEP=1 ;;
+    --batch)   BATCH=1 ;;
+    --self-update) SELF_UPDATE=1 ;;
     --package) PKG=$2; shift ;;
     --from)    FROM=$2; shift ;;
     --constraint) CONSTRAINT=$2; shift ;;
@@ -57,18 +64,21 @@ done
 pack() {
   # The checkout as it stands, uncommitted work included: what is being tested
   # is this tree, not the last release.
-  COPYFILE_DISABLE=1 tar czf "$1" -C "$ROOT" src js/dist resources less extend.php composer.json
+  COPYFILE_DISABLE=1 tar czf "$1" -C "$ROOT" src bootstrap js/dist resources less extend.php composer.json $(cd "$ROOT" && ls -d bin 2>/dev/null)
 }
 
 if [ -n "$REMOTE" ]; then
   T=$(mktemp -d)
   pack "$T/code.tgz"
   cp "$0" "$T/run.sh"
+  cp "$HERE/batch.sh" "$T/batch.sh"
   ssh "$REMOTE" "rm -rf /tmp/$P-run && mkdir -p /tmp/$P-run" || exit 2
-  scp -q "$T/code.tgz" "$T/run.sh" "$REMOTE:/tmp/$P-run/" || exit 2
+  scp -q "$T/code.tgz" "$T/run.sh" "$T/batch.sh" "$REMOTE:/tmp/$P-run/" || exit 2
   rm -rf "$T"
   args="--only $ONLY --package $PKG --from $FROM"
   [ "$KEEP" = 1 ] && args="$args --keep"
+  [ "$BATCH" = 1 ] && args="$args --batch"
+  [ "$SELF_UPDATE" = 1 ] && args="$args --self-update"
   [ -n "$ZIP_URL" ] && args="$args --zip-url $ZIP_URL"
   # Quoted for the remote shell: an unquoted '*' would expand there.
   [ -n "$CONSTRAINT" ] && args="$args --constraint $(printf %q "$CONSTRAINT")"
@@ -84,6 +94,8 @@ if [ -z "$CODE" ]; then CODE="$WORK/code.tgz"; pack "$CODE"; fi
 PASS_DB=$(head -c 18 /dev/urandom | base64 | tr -dc a-zA-Z0-9)
 RESULTS=()
 FAILED=0
+
+. "$HERE/batch.sh"
 
 say()   { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 check() { # env, what, ok(0/1), detail
@@ -162,7 +174,9 @@ install_millwright() { # composer command prefix
   # what most extensions' install instructions tell people to run.
   x "COMPOSER_MEMORY_LIMIT=-1 $composer require '$PKG:${CONSTRAINT:->=$FROM}' --no-update -q" >/dev/null 2>&1
   put "$CODE" /tmp/mwm-code.tgz
-  x "tar xzf /tmp/mwm-code.tgz -C vendor/ernestdefoe/millwright 2>/dev/null; php flarum extension:enable ernestdefoe-millwright >/dev/null; php flarum extension:enable $(echo "$PKG" | tr '/' '-') >/dev/null; php flarum assets:publish >/dev/null; php flarum cache:clear >/dev/null 2>&1; true"
+  # --self-update keeps the released Millwright: the tree arrives through its own update.
+  [ "$SELF_UPDATE" = 1 ] || x "tar xzf /tmp/mwm-code.tgz -C vendor/ernestdefoe/millwright 2>/dev/null"
+  x "php flarum extension:enable ernestdefoe-millwright >/dev/null; php flarum extension:enable $(echo "$PKG" | tr '/' '-') >/dev/null; php flarum assets:publish >/dev/null; php flarum cache:clear >/dev/null 2>&1; true"
   # The stale-code window after a CLI change (opcache revalidate_freq) is not Millwright's to judge.
   sleep 3; wait_for "$URL/" 90 >/dev/null
 }
@@ -260,6 +274,7 @@ env_fiab() {
   docker run -d --name $C -p 127.0.0.1:18101:80 pianotell/flarum-in-a-box >/dev/null
   wait_for "$URL/" 180 || { check fiab "forum came up" 0 "no 200 after 180s"; return; }
   install_millwright composer
+  if [ "$BATCH" = 1 ]; then batch_install composer; [ "$SELF_UPDATE" = 1 ] && selfupdate_scenario; batch_tests; return; fi
   update_cli
   roll_back "$(api_key)"
 }
@@ -315,6 +330,7 @@ YML
   docker compose -p ${P} -f "$WORK/docker/compose.yml" up -d >/dev/null 2>&1
   wait_for "$URL/" 300 || { check docker "forum came up" 0 "no 200 after 300s"; return; }
   install_millwright composer
+  if [ "$BATCH" = 1 ]; then batch_install composer; [ "$SELF_UPDATE" = 1 ] && selfupdate_scenario; batch_tests; return; fi
   update_cli
   roll_back "$(api_key)"
 }
@@ -339,12 +355,14 @@ env_zip() {
   php_apache $C 18103 /app
   flarum_install flarum_zip "$URL"
   install_millwright "php -d disable_functions= \$(command -v composer)"
+  [ "$BATCH" = 1 ] && batch_install "php -d disable_functions= \$(command -v composer)"
   # Now lock it down, the way a shared host is.
   docker exec $C sh -c 'echo "disable_functions=proc_open,exec,shell_exec,system,passthru,popen" > /usr/local/etc/php/conf.d/zz-shared-host.ini; supervisorctl restart php-fpm:php-fpmd >/dev/null'
   sleep 2
   echo '<?php echo function_exists("proc_open") ? "on" : "off";' > "$WORK/$C/mwm-probe.php"; chown 1000:1000 "$WORK/$C/mwm-probe.php"
   local probe; probe=$(curl -s "$URL/mwm-probe.php"); rm -f "$WORK/$C/mwm-probe.php"
   check zip "proc_open disabled for the web" "$([ "$probe" = off ] && echo 1)" "proc_open $probe"
+  if [ "$BATCH" = 1 ]; then [ "$SELF_UPDATE" = 1 ] && selfupdate_scenario; batch_tests; return; fi
   local key; key=$(api_key)
   update_web "$key"
   roll_back "$key"
@@ -361,6 +379,7 @@ env_composer() { # mode: cli | web
   x "COMPOSER_MEMORY_LIMIT=-1 composer create-project 'flarum/flarum:^2.0@rc' . -q --no-interaction" >/dev/null 2>&1
   flarum_install $db "$URL"
   install_millwright composer
+  if [ "$BATCH" = 1 ]; then batch_install composer; [ "$SELF_UPDATE" = 1 ] && selfupdate_scenario; batch_tests; return; fi
   local key; key=$(api_key)
   # Each mode gets its own forum: a second update over the same database after
   # an undo would test the extension's own down step, not Millwright. (Mobile
