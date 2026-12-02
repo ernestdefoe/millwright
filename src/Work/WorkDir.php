@@ -45,6 +45,23 @@ class WorkDir
         return $this->root().'/journal.jsonl';
     }
 
+    /**
+     * Whether this run's plan changes a package. The apply phase is one step
+     * (see Apply\Swapper), so its items do not name the packages.
+     */
+    public function plans(string $package): bool
+    {
+        $plan = StateFile::read($this->root().'/plan.json');
+
+        foreach ((array) ($plan['changes'] ?? []) as $change) {
+            if (is_array($change) && ($change['package'] ?? null) === $package) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function trash(): string
     {
         /*

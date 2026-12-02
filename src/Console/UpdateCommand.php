@@ -392,7 +392,7 @@ class UpdateCommand extends AbstractCommand
                 break;
             }
 
-            if ($run->phase === 'apply' && in_array(static::SELF, $run->items, true)) {
+            if ($run->phase === 'apply' && (in_array(static::SELF, $run->items, true) || (new WorkDir($this->translator, $this->paths->storage, $run->id))->plans(static::SELF))) {
                 $replacedItself = true;
             }
 

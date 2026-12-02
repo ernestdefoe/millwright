@@ -1,7 +1,8 @@
 import app from 'flarum/admin/app';
 import apiUrl from '../apiUrl';
-import { alertError } from '../errors';
-import { pollOutcome, runIsOver, shouldPoll } from '../runState';
+import { alertError, errorPayload } from '../errors';
+import { isSwappingAnswer, pollOutcome, runIsLive, runIsOver, shouldPoll } from '../runState';
+import { confirmStop, stopRun } from '../stopRun';
 import type { RollbackPayload, Run, StatePayload, StepPayload } from '../types';
 import Component, { type ComponentAttrs } from 'flarum/common/Component';
 import Button from 'flarum/common/components/Button';
@@ -16,6 +17,7 @@ const STEPS = [
   'check_the_site',
   'work_out_what_changes',
   'check_file_permissions',
+  'put_the_new_files_in_place',
   'register',
   'migrations',
   'assets',
@@ -80,6 +82,11 @@ export default class RunPanel extends Component<RunPanelAttrs> {
   /** What the last failure means and what to do next — see runState.pollOutcome. */
   private outcome = pollOutcome(null, 0);
 
+  /** Stopped trying after PAUSE_AFTER failures (Keep trying starts again); the forum said "files going in". */
+  private paused = false;
+  private swapping = false;
+  private stopping = false;
+
   /** The run the loop is following, so a new one starts with a clean slate. */
   private following: string | null = null;
 
@@ -109,9 +116,11 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       this.watching = false;
       this.lastStatus = null;
       this.outcome = pollOutcome(null, 0);
+      this.paused = false;
+      this.swapping = false;
     }
 
-    if (!this.rollingBack && shouldPoll(run, this.polling)) {
+    if (!this.rollingBack && !this.paused && shouldPoll(run, this.polling)) {
       this.poll();
     }
   }
@@ -233,7 +242,16 @@ export default class RunPanel extends Component<RunPanelAttrs> {
   notices(ended: boolean) {
     return [
       this.attrs.rollbackNote ? <div className="Millwright-next">{this.attrs.rollbackNote}</div> : null,
-      this.misses > 2 && !ended ? (
+      this.swapping && !ended ? <div className="Millwright-next">{app.translator.trans('ernestdefoe-millwright.admin.run.swapping_now')}</div> : null,
+      this.paused && !ended ? (
+        <div className="Millwright-stall">
+          {app.translator.trans('ernestdefoe-millwright.admin.run.poll_paused', { count: this.misses })}{' '}
+          <Button className="Button Button--link" onclick={() => this.keepTrying()}>
+            {app.translator.trans('ernestdefoe-millwright.admin.run.keep_trying')}
+          </Button>
+        </div>
+      ) : null,
+      this.misses > 2 && !ended && !this.paused ? (
         <div className="Millwright-stall">
           {/*
            * Says WHICH problem. A 400 or 401 here is an expired session —
@@ -275,6 +293,16 @@ export default class RunPanel extends Component<RunPanelAttrs> {
    * cleanup of leftover files (ClaudiusH, 2026-10-07).
    */
   actions(run: Run, done: boolean, rolled: boolean, failed: boolean) {
+    if (runIsLive(run)) {
+      return (
+        <div className="Millwright-runActions">
+          <Button className="Button Button--link Millwright-undo" disabled={this.stopping} onclick={() => confirmStop(() => this.stop())}>
+            {this.stopping ? app.translator.trans('ernestdefoe-millwright.admin.run.stopping') : app.translator.trans('ernestdefoe-millwright.admin.run.stop')}
+          </Button>
+        </div>
+      );
+    }
+
     return done || rolled || failed ? (
       <div className="Millwright-runActions">
         <Button className="Button" onclick={() => this.attrs.ondismiss()}>
@@ -430,6 +458,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       })
       .then((data) => {
         this.misses = 0;
+        this.swapping = false;
         this.attrs.onprogress(data);
 
         if (data.idle) {
@@ -441,20 +470,32 @@ export default class RunPanel extends Component<RunPanelAttrs> {
         m.redraw();
         setTimeout(() => this.tick(), 1500);
       })
-      .catch((e: RequestError) => {
-        /*
-         * A failed poll is never a failed update, and this is the difference
-         * between the two designs. The run's state is on disk; a 502 from a
-         * host that cut the request means this one call did not land, and the
-         * next one picks up where the last left off. Backing off keeps a
-         * struggling host from being hammered while it recovers.
-         */
-        this.misses++;
-        this.lastStatus = e?.status ?? null;
-        this.outcome = pollOutcome(this.lastStatus, this.misses);
+      .catch((e: RequestError) => this.missed(e));
+  }
 
-        this.watch();
-      });
+  /** A failed poll is never a failed update: the run's state is on disk, and the next call picks up from it. */
+  private missed(e: RequestError) {
+    if (isSwappingAnswer(e?.status ?? null, errorPayload(e))) {
+      this.swapping = true;
+      m.redraw();
+      setTimeout(() => this.tick(), 1500);
+      return;
+    }
+
+    this.swapping = false;
+    this.misses++;
+    this.lastStatus = e?.status ?? null;
+    this.outcome = pollOutcome(this.lastStatus, this.misses);
+
+    if (this.outcome.action === 'pause') {
+      // Said on screen, with Keep trying: never "continuing" silently.
+      this.polling = false;
+      this.paused = true;
+      m.redraw();
+      return;
+    }
+
+    this.watch();
   }
 
   /**
@@ -488,6 +529,33 @@ export default class RunPanel extends Component<RunPanelAttrs> {
         // Both endpoints unreachable. Now it really is a connectivity problem.
         m.redraw();
         setTimeout(() => this.tick(), this.outcome.delayMs);
+      });
+  }
+
+  keepTrying() {
+    this.paused = false;
+    this.misses = 0;
+    this.outcome = pollOutcome(null, 0);
+    this.poll();
+  }
+
+  stop() {
+    this.stopping = true;
+    m.redraw();
+    stopRun()
+      .then((data) => {
+        this.stopping = false;
+        this.attrs.onprogress(data);
+
+        if (runIsOver(data.run)) {
+          this.polling = false;
+          this.attrs.ondone(data.run);
+        }
+        m.redraw();
+      })
+      .catch(() => {
+        this.stopping = false;
+        m.redraw();
       });
   }
 

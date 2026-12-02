@@ -3,11 +3,19 @@
 namespace ErnestDefoe\Millwright\Work;
 
 use ErnestDefoe\Millwright\Apply\Applier;
+use ErnestDefoe\Millwright\Apply\Rollback;
+use ErnestDefoe\Millwright\Apply\SwapFinisher;
+use ErnestDefoe\Millwright\Apply\Swapper;
+use ErnestDefoe\Millwright\Apply\Swapping;
+use ErnestDefoe\Millwright\Host\Opcache;
+use ErnestDefoe\Millwright\Host\StorageDir;
 use ErnestDefoe\Millwright\Plan\Change;
+use ErnestDefoe\Millwright\Run\Reverted;
 use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Run\Steps;
 use GuzzleHttp\ClientInterface;
 use RuntimeException;
+use Throwable;
 
 /**
  * A real update, broken into pieces small enough that no single one needs a long
@@ -28,6 +36,8 @@ use RuntimeException;
  */
 class ComposerSteps implements Steps
 {
+    public const SWAP = 'put the new files in place';
+
     public function __construct(
         protected RunContext $run,
         protected Planner $planner,
@@ -52,7 +62,8 @@ class ComposerSteps implements Steps
         return match ($phase) {
             'plan' => ['check the site', 'work out what changes', 'check file permissions'],
             'fetch' => array_map(fn (Change $c) => $c->package, $this->run->downloadable()),
-            'apply' => array_map(fn (Change $c) => $c->package, $this->applyOrder()),
+            // One item: see Swapper for why the swaps are not spread over steps.
+            'apply' => $this->run->plan() === [] ? [] : [self::SWAP],
             /*
              * 'tidy the trash' is LAST, after the site has been checked: an
              * update that is about to be undone automatically must not have its
@@ -80,7 +91,7 @@ class ComposerSteps implements Steps
                 default => $this->planner->resolve(),
             },
             'fetch' => $this->fetchOne($item),
-            'apply' => $this->applyOne($item),
+            'apply' => $this->swap(),
             'finalise' => $this->finaliser->finalise($item, $run),
             default => null,
         };
@@ -103,55 +114,77 @@ class ComposerSteps implements Steps
     }
 
     /**
-     * The plan in the order it is applied: Flarum core LAST.
+     * Every package swapped, and Composer's record and autoloader rebuilt for
+     * them, in ONE step: the site is never left between the two by a step that
+     * ended. Requests that arrive meanwhile are answered by Run\Unfinished
+     * ("updating, back in a moment") instead of booting half-swapped code.
      *
-     * A host without processes applies one package per request, and the
-     * moment core's files land every later request gets "Update Flarum".
-     * Alphabetically core was 4th of 27 on rc.8 → nightly, so the other 23
-     * swaps — and the database update after them — could never run. Last, it
-     * is swapped in the same request that brings the database up to date.
+     * Where Composer runs in this same process, it cannot register here: this
+     * process loaded code before the swap. The marker stays, and the next web
+     * request registers before Flarum boots (Run\Unfinished), which is fresh by
+     * construction. The 'register' item then finds it done.
      *
-     * @return list<Change>
+     * Anything that goes wrong puts every swapped package back before the
+     * error is reported, so a failed swap leaves the site as it was.
      */
-    protected function applyOrder(): array
+    protected function swap(): string
     {
-        $plan = $this->run->plan();
-        usort($plan, fn (Change $a, Change $b) => (int) ($a->package === 'flarum/core') <=> (int) ($b->package === 'flarum/core'));
+        $run = $this->run;
+        $plan = $run->plan();
+        $finisher = $this->finisher();
 
-        return $plan;
-    }
+        $this->planner->editRequirements();
 
-    protected function applyOne(string $package): string
-    {
-        $plan = $this->applyOrder();
+        if ($run->storagePath !== '') {
+            Swapping::begin($run->translator, $run->storagePath, $run->runId());
+            // The next request drops compiled code of the files about to change, before anything loads them.
+            Opcache::requestWebReset($run->storagePath);
+        }
 
-        foreach ($plan as $change) {
-            if ($change->package === $package) {
-                $done = $this->applier->applyOne($change);
+        try {
+            $result = $finisher->finish($plan, $run->composer->canSpawn());
+        } catch (Throwable $e) {
+            throw new Reverted($e->getMessage(), $finisher->putBack());
+        }
 
-                /*
-                 * In this request, before anything else can fail. A package
-                 * with `autoload.files` that this swap took away (a removal, or
-                 * a new version without that file) would otherwise kill every
-                 * request in Composer's autoloader, this updater's next step and
-                 * its undo included. See AutoloadFiles.
-                 */
-                if (AutoloadFiles::pruneMissing($this->run->installPath.'/vendor') !== []) {
-                    $done .= '. '.$this->run->translator->trans('ernestdefoe-millwright.api.composer.autoload_files_pruned');
-                }
+        $notes = [$run->translator->trans('ernestdefoe-millwright.api.composer.swapped', ['count' => count($plan)])];
 
-                $this->site->dropStaleCode();
+        if ($result['prunedFiles']) {
+            $notes[] = $run->translator->trans('ernestdefoe-millwright.api.composer.autoload_files_pruned');
+        }
 
-                // The last swap of an update that moved Flarum itself.
-                if ($package === end($plan)->package && $this->movesCore($plan)) {
-                    $done .= '. '.$this->finaliser->bridgeCore();
-                }
+        if ($this->movesCore($plan)) {
+            try {
+                $notes[] = $this->finaliser->bridgeCore();
+            } catch (Reverted $e) {
+                // Its undo put the old files and autoloader back: nothing is being swapped any more.
+                Swapping::end($run->storagePath);
 
-                return $done;
+                throw $e;
             }
         }
 
-        throw new RuntimeException($this->run->translator->trans('ernestdefoe-millwright.api.composer.not_in_plan', ['package' => $package]));
+        if ($result['registered']) {
+            $notes[] = $run->translator->trans('ernestdefoe-millwright.api.composer.registered');
+        } else {
+            $notes[] = $run->translator->trans('ernestdefoe-millwright.api.composer.register_next_request');
+        }
+
+        return implode('. ', $notes);
+    }
+
+    protected function finisher(): SwapFinisher
+    {
+        $run = $this->run;
+        $vendor = $run->vendorPath !== '' ? $run->vendorPath : $run->installPath.'/vendor';
+
+        return new SwapFinisher(
+            new Swapper($run->translator, $this->applier, $run->journal, $vendor),
+            $run->registrar(),
+            new Rollback($run->translator, $vendor, StorageDir::of($run->storagePath).'/trash', $run->journal, $run->installPath, $run->workDir),
+            $run->storagePath,
+            fn () => $this->site->dropStaleCode(),
+        );
     }
 
     /** @param list<Change> $plan */

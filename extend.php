@@ -5,6 +5,7 @@ use ErnestDefoe\Millwright\Console\CheckCommand;
 use ErnestDefoe\Millwright\Console\PruneCommand;
 use ErnestDefoe\Millwright\Console\RebuildAssetsCommand;
 use ErnestDefoe\Millwright\Console\RepairFormatterCommand;
+use ErnestDefoe\Millwright\Console\StatusCommand;
 use ErnestDefoe\Millwright\Console\UpdateCommand;
 use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Exception\RefusedExceptionHandler;
@@ -46,6 +47,7 @@ return [
          * present for.
          */
         ->command(UpdateCommand::class)
+        ->command(StatusCommand::class)
         /*
          * Daily, and cheap enough to mean it. This is one HTTP call per
          * installed package with no Composer involved — a resolve on a schedule
@@ -95,6 +97,7 @@ return [
         ->post('/millwright/update', 'millwright.update', Controller\StartController::class)
         ->post('/millwright/step', 'millwright.step', Controller\StepController::class)
         ->post('/millwright/rollback', 'millwright.rollback', Controller\RollbackController::class)
+        ->post('/millwright/stop', 'millwright.stop', Controller\StopController::class)
         /*
          * GET is a dry run (what a prune would free, for the confirm); the
          * other two prune or save the retention settings. Kept off /state,

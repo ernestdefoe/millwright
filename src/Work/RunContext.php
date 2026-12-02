@@ -117,6 +117,17 @@ class RunContext
         }
     }
 
+    /** The run this context works for: its work directory is named after it. */
+    public function runId(): string
+    {
+        return basename($this->workDir);
+    }
+
+    public function registrar(): Registrar
+    {
+        return new Registrar($this->translator, $this->installPath, $this->workDir, $this->composer);
+    }
+
     /** The undo, or null when this run was not given the paths it needs. */
     public function restore(): ?Restore
     {

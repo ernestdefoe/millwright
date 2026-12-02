@@ -5,6 +5,8 @@ import {
   dismissalApplies,
   hidesPage,
   pollOutcome,
+  PAUSE_AFTER,
+  isSwappingAnswer,
   runIsLive,
   runIsOver,
   shouldPoll,
@@ -95,6 +97,16 @@ describe('a poll that cannot drive the run', () => {
   it('falls back to watching rather than giving up', () => {
     expect(pollOutcome(500, 1).action).toBe('watch');
     expect(pollOutcome(400, 3).action).toBe('watch');
+  });
+
+  /*
+   * SpikeNit, d/83: the page backed off for ever while saying it would keep
+   * trying. It now stops by itself after a few failures and says so; the
+   * forum carries the update on without it.
+   */
+  it('pauses after repeated failures instead of trying silently for ever', () => {
+    expect(pollOutcome(502, PAUSE_AFTER - 1).action).toBe('watch');
+    expect(pollOutcome(502, PAUSE_AFTER).action).toBe('pause');
   });
 
   it('backs off, but not without limit', () => {
@@ -245,5 +257,17 @@ describe('a new run must be followed even when a finished one was on screen', ()
     expect(shouldPoll({ id: 'r1', state: 'failed' }, false)).toBe(false);
     expect(shouldPoll({ id: 'r1', state: 'rolled-back' }, false)).toBe(false);
     expect(shouldPoll(null, false)).toBe(false);
+  });
+});
+
+describe('the forum answering while files are swapped', () => {
+  it('is the update working, not a failed poll', () => {
+    expect(isSwappingAnswer(503, { errors: [{ code: 'millwright_updating' }] })).toBe(true);
+  });
+
+  it('is only that answer', () => {
+    expect(isSwappingAnswer(503, { errors: [{ code: 'millwright_stuck' }] })).toBe(false);
+    expect(isSwappingAnswer(503, null)).toBe(false);
+    expect(isSwappingAnswer(500, { errors: [{ code: 'millwright_updating' }] })).toBe(false);
   });
 });

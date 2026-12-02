@@ -64,6 +64,7 @@ class RunStore
         }
 
         $this->pointAt($run);
+        $this->markLive($run);
 
         // Every run that reaches an end is in the history, from this one place.
         (new History(dirname(rtrim($this->dir, '/'))))->record($run);
@@ -84,6 +85,27 @@ class RunStore
             @file_put_contents($pointer.'.tmp', json_encode(['id' => $run->id, 'startedAt' => $run->startedAt]));
             @rename($pointer.'.tmp', $pointer);
         }
+    }
+
+    /**
+     * runs/live names the run still going and when it last moved, and is gone
+     * when none is: what Continuation and millwright:status read, one stat when
+     * nothing is being updated.
+     */
+    protected function markLive(Run $run): void
+    {
+        $live = rtrim($this->dir, '/').'/live';
+
+        if ($run->isFinished()) {
+            if ((StateFile::read($live)['id'] ?? null) === $run->id) {
+                @unlink($live);
+            }
+
+            return;
+        }
+
+        @file_put_contents($live.'.tmp', json_encode(['id' => $run->id, 'movedAt' => $run->movedAt, 'pid' => getmypid()]));
+        @rename($live.'.tmp', $live);
     }
 
     /** @return list<array<string,mixed>> what changed recently, newest first */

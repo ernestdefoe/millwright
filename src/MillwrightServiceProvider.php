@@ -3,6 +3,7 @@
 namespace ErnestDefoe\Millwright;
 
 use ErnestDefoe\Millwright\Host\StorageDir;
+use ErnestDefoe\Millwright\Run\Continuation;
 use ErnestDefoe\Millwright\Run\Drivers;
 use ErnestDefoe\Millwright\Run\RunStore;
 use ErnestDefoe\Millwright\Run\StepRunner;
@@ -27,6 +28,24 @@ class MillwrightServiceProvider extends AbstractServiceProvider
         $this->registerHttp();
         $this->registerSite();
         $this->registerComposerConfig();
+    }
+
+    /**
+     * Carry on an update nobody is driving, after this request's response has
+     * gone out. See Continuation. One stat per web request when no update is
+     * running.
+     */
+    public function boot(): void
+    {
+        if (PHP_SAPI === 'cli' || ! Continuation::canFinishResponseEarly()) {
+            return;
+        }
+
+        $id = Continuation::due(StorageDir::of($this->container->make(Paths::class)->storage).'/runs', time());
+
+        if ($id !== null) {
+            $this->container->make(Continuation::class)->afterResponse($id);
+        }
     }
 
     /**

@@ -2,7 +2,6 @@
 
 namespace ErnestDefoe\Millwright\Work;
 
-use ErnestDefoe\Millwright\Apply\Tree;
 use ErnestDefoe\Millwright\Host\CoreVersion;
 use ErnestDefoe\Millwright\Host\FlarumUpdater;
 use ErnestDefoe\Millwright\Host\Opcache;
@@ -116,7 +115,9 @@ class Finaliser
         (new Opcache($run->translator))->clear();
 
         if ($run->composer->canSpawn()) {
-            $this->registerWith(null);
+            if (! $run->registrar()->isRegistered()) {
+                $run->registrar()->register();
+            }
             $this->flarum('migrate');
         } else {
             (new FlarumUpdater($run->translator, $this->http, $run->siteUrl, $run->storagePath))->migrate();
@@ -213,129 +214,26 @@ class Finaliser
 
     /**
      * Make Composer's record and autoloader match the tree, without letting it
-     * re-extract anything. See InstalledRecord for the outage this prevents.
+     * re-extract anything. See Registrar.
      *
-     * `install`, not `dump-autoload`, and the difference is whether the
-     * update exists at all. Composer's record of what is installed is
-     * vendor/composer/installed.json, not composer.lock, and `dump-autoload`
-     * regenerates the autoloader FROM that record. So a package this pipeline
-     * placed by hand was autoloaded by nothing and invisible to Flarum: the
-     * files were right, the lock was right, every phase reported success, and
-     * the extension simply did not appear. Found by installing one on a real
-     * forum and looking for it afterwards. `install` reconciles the record with
-     * the lock, and is cheap because the tree already agrees: measured at 2.2s
-     * for a one-package change on a 226-package forum.
-     *
-     * The dry run is the guard, not a formality. If Composer would still
-     * change files after the record is synced, something disagrees that this
-     * step does not understand, and finding that out by letting Composer
-     * delete its own dependencies is how a site goes down. Stopping here leaves
-     * the applied tree in place and rollback available.
+     * Normally already done: the swap step registers in the same step where it
+     * can start a process, and Run\Unfinished does it at the start of the next
+     * web request where it cannot. This is the fallback for a run that reached
+     * here without either, and the place both are checked once more.
      */
     protected function register(): string
     {
-        $this->run->needsFreshCode();
+        $registrar = $this->run->registrar();
 
-        $this->planner->editRequirements();
-
-        $snapshot = $this->run->composer->inProcess() ? $this->snapshotAutoloader() : null;
-
-        try {
-            $done = $this->registerWith($snapshot);
-            $this->site->dropStaleCode();
-
-            return $done;
-        } catch (Throwable $e) {
-            if ($snapshot !== null) {
-                $this->restoreAutoloader($snapshot);
-            }
-
-            throw $e;
-        }
-    }
-
-    protected function registerWith(?string $snapshot): string
-    {
-        $run = $this->run;
-        (new InstalledRecord($run->translator, $run->installPath))->syncFromLock();
-
-        $dry = $run->composer->run(['install', '--no-scripts', '--dry-run']);
-        if ($dry['code'] !== 0) {
-            throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.composer_failed')."\n".$dry['output']);
+        if (! $registrar->isRegistered()) {
+            $this->run->needsFreshCode();
+            $this->planner->editRequirements();
+            $registrar->register();
         }
 
-        $planned = InstalledRecord::plannedOperations($dry['output']);
-        if ($planned > 0) {
-            throw new RuntimeException(
-                $run->translator->trans('ernestdefoe-millwright.api.composer.still_wants_changes', ['count' => $planned])."\n"
-                .$dry['output']
-            );
-        }
+        $this->site->dropStaleCode();
 
-        $registered = $run->translator->trans('ernestdefoe-millwright.api.composer.registered');
-
-        if ($snapshot === null) {
-            return $this->composerCommand(['install', '--no-scripts'], $registered);
-        }
-
-        /*
-         * In-process, the autoloader is written by THIS request, and a host
-         * that kills it mid-write would leave vendor/composer half old, half
-         * new: every page a fatal. The snapshot taken before the record was
-         * synced goes back on the way down, so a kill leaves the autoloader
-         * exactly as the apply phase left it, which rollback understands.
-         */
-        $done = false;
-        register_shutdown_function(function () use (&$done, $snapshot): void {
-            // @phpstan-ignore booleanNot.alwaysTrue ($done is set by reference once the work completes)
-            if (! $done) {
-                $this->restoreAutoloader($snapshot);
-            }
-        });
-
-        try {
-            return $this->composerCommand(['install', '--no-scripts'], $registered);
-        } finally {
-            $done = true;
-        }
-    }
-
-    /**
-     * Copy Composer's record and autoloader aside before an in-process install.
-     */
-    protected function snapshotAutoloader(): string
-    {
-        $dir = $this->run->workDir.'/register.before';
-        $source = $this->run->installPath.'/vendor/composer';
-
-        if (! is_dir($dir) && ! mkdir($dir, 0775, true) && ! is_dir($dir)) {
-            throw new RuntimeException($this->run->translator->trans('ernestdefoe-millwright.api.composer.autoloader_copy_failed'));
-        }
-
-        foreach ([...(glob($source.'/*.php') ?: []), $source.'/installed.json', $this->run->installPath.'/vendor/autoload.php'] as $file) {
-            if (is_file($file) && ! copy($file, $dir.'/'.$this->snapshotName($file))) {
-                throw new RuntimeException($this->run->translator->trans('ernestdefoe-millwright.api.composer.autoloader_copy_failed'));
-            }
-        }
-
-        return $dir;
-    }
-
-    protected function restoreAutoloader(string $dir): void
-    {
-        foreach (glob($dir.'/*') ?: [] as $saved) {
-            $name = basename($saved);
-            $target = $name === 'autoload.php'
-                ? $this->run->installPath.'/vendor/autoload.php'
-                : $this->run->installPath.'/vendor/composer/'.substr($name, strlen('composer.'));
-
-            Tree::replaceFile($saved, $target);
-        }
-    }
-
-    protected function snapshotName(string $file): string
-    {
-        return basename(dirname($file)) === 'composer' ? 'composer.'.basename($file) : basename($file);
+        return $this->run->translator->trans('ernestdefoe-millwright.api.composer.registered');
     }
 
     /** @param list<string> $args */

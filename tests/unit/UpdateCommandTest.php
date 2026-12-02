@@ -307,6 +307,21 @@ class UpdateCommandTest extends TestCase
         $this->assertSame(Run::RUNNING, $run?->state);
     }
 
+    /** The apply phase is one step that names no package: the plan says what it swaps. */
+    public function test_a_self_update_is_found_from_the_plan_when_the_swap_is_one_step(): void
+    {
+        $this->site(require: ['ernestdefoe/millwright' => '^1.0'], installed: ['ernestdefoe/millwright' => '1.0.0']);
+
+        $tester = $this->runCommand(['packages' => ['ernestdefoe/millwright']], [
+            'plan' => ['work out what changes'],
+            'apply' => ['put the new files in place'],
+            'finalise' => ['register', 'caches'],
+        ], planChanges: [['op' => 'replace', 'package' => 'ernestdefoe/millwright', 'from' => '1.0.0', 'to' => '1.1.0']]);
+
+        $run = $this->store()->latest();
+        $this->assertStringContainsString("HANDED OVER {$run?->id} at finalise", $tester->getDisplay());
+    }
+
     public function test_a_run_that_did_not_touch_the_updater_finishes_here(): void
     {
         $this->site(require: ['a/thing' => '^1.0'], installed: ['a/thing' => '1.0.0']);

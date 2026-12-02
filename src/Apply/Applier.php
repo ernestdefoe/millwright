@@ -92,6 +92,40 @@ class Applier
     }
 
     /**
+     * Finish the change a killed process left begun but not recorded as done,
+     * by looking at the disk rather than trusting the record.
+     *
+     * Applying it again from the top is wrong in exactly one state: the new
+     * version already in place, the journal not yet told. Its stash would move
+     * the NEW version into the trash over the old one's copy, and the install
+     * would then find nothing staged, so the swap could neither finish nor be
+     * undone cleanly. Rollback never met this (it only goes backwards); finishing
+     * a stopped swap forwards (Run\Unfinished) does.
+     *
+     *     staged copy still there  → stash the old one if it is still live, then install
+     *     staged copy gone         → it was installed; only the record is missing
+     */
+    public function finishInterrupted(): void
+    {
+        foreach ($this->journal->interrupted() as $entry) {
+            $change = Change::fromArray((array) ($entry['change'] ?? []));
+
+            if ($change->op === Change::REMOVE) {
+                $this->stash($change);
+                $this->tidyVendorDir(dirname($this->path($this->vendorDir, $change->relativePath())));
+            } elseif (is_dir($this->path($this->stagingDir, $change->relativePath()))) {
+                if ($change->op === Change::REPLACE) {
+                    $this->stash($change);
+                }
+                $this->install($change);
+            }
+
+            $this->journal->complete((int) $entry['seq']);
+            $this->observe('completed', $change);
+        }
+    }
+
+    /**
      * A package installed as a symlink belongs to somebody else.
      *
      * Composer installs a path repository by linking vendor/<pkg> at a checkout
