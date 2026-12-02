@@ -136,14 +136,25 @@ batch_drive() { # steps until the run is idle or the limit
 }
 
 batch_undo() {
+  settled_state >/dev/null
   local s; s=$(api POST rollback '{}' | field run.state)
   api GET state >/dev/null
   sleep 2
   check "$ENV" "batch: undone ($1)" "$([ "$s" = rolled-back ] && [ "$(batch_at 1.0.0)" = "$BATCH_N" ] && echo 1)" "$s, $(batch_at 1.0.0) of $BATCH_N back on 1.0.0"
 }
 
+settled_state() { # the run's state once it has one: an "updating" 503 has none, so wait it out (60s)
+  local i=0 st
+  while [ $i -lt 30 ]; do
+    st=$(api GET state | field run.state)
+    case "$st" in done|failed|rolled-back) break ;; esac
+    i=$((i+1)); sleep 2
+  done
+  echo "$st"
+}
+
 batch_done() { # scenario
-  local st; st=$(api GET state | field run.state)
+  local st; st=$(settled_state)
   check "$ENV" "batch ($1): finished" "$([ "$st" = done ] && echo 1)" "$st $(api GET state | field run.error | cut -c1-160)"
   check "$ENV" "batch ($1): all 40 on 1.1.0" "$([ "$(batch_at 1.1.0)" = "$BATCH_N" ] && echo 1)" "$(batch_at 1.1.0) of $BATCH_N"
   check "$ENV" "batch ($1): site answers" "$([ "$(code /)" = 200 ] && echo 1)" "home $(code /)"
@@ -163,7 +174,8 @@ leave_scenario() { # the admin page goes away after the first steps; visitors fi
   probe_start
   while [ $i -lt 90 ]; do   # up to 3 minutes of visitors, no admin page
     i=$((i+1)); st=$(api GET state | field run.state)
-    [ "$st" = running ] || [ "$st" = pending ] || break
+    # Empty while the files go in (the API answers "updating"): keep waiting.
+    case "$st" in done|failed|rolled-back) break ;; esac
     sleep 2
   done
   probe_stop
@@ -205,8 +217,10 @@ PHP
   x "php /tmp/mwm-kill.php $id 20"
   local swapped; swapped=$(x "grep -c '\"done\"' storage/millwright/runs/$id/journal.jsonl")
   check "$ENV" "kill: swap stopped halfway" "$([ "${swapped:-0}" -ge 1 ] && [ "${swapped:-0}" -lt "$BATCH_N" ] && echo 1)" "$swapped of $BATCH_N swapped when killed"
-  first=$(code /)
-  check "$ENV" "kill: next request boots" "$([ "$first" = 200 ] && echo 1)" "home $first"
+  # The request that finishes the swap sends the visitor to the same page again
+  # (its own class map is the old one); what they end up with is what counts.
+  first=$(curl -sL -o /dev/null -m 120 -w '%{http_code} after %{num_redirects} redirect(s)' "$URL/")
+  check "$ENV" "kill: next request boots" "$(echo "$first" | grep -q '^200' && echo 1)" "home $first"
   check "$ENV" "kill: swap finished by it" "$(x "[ -f storage/millwright/swapping.json ] || echo gone" | grep -q gone && [ "$(batch_at 1.1.0)" = "$BATCH_N" ] && echo 1)" "$(batch_at 1.1.0) of $BATCH_N on 1.1.0"
   batch_drive 200
   batch_done kill
