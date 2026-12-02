@@ -678,7 +678,6 @@ class ComposerSteps implements Steps
         }
 
         if ($result['registered']) {
-            $this->dropStaleCode();
             $notes[] = $this->translator->trans('ernestdefoe-millwright.api.composer.registered');
         } else {
             $notes[] = $this->translator->trans('ernestdefoe-millwright.api.composer.register_next_request');
@@ -695,7 +694,8 @@ class ComposerSteps implements Steps
             new Swapper($this->translator, $this->applier, $this->journal, $vendor),
             $this->registrar(),
             new Rollback($this->translator, $vendor, StorageDir::of($this->storagePath).'/trash', $this->journal, $this->installPath, $this->workDir),
-            $this->storagePath
+            $this->storagePath,
+            fn () => $this->dropStaleCode(),
         );
     }
 

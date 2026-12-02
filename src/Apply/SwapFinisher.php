@@ -24,7 +24,23 @@ class SwapFinisher
         protected Registrar $registrar,
         protected Rollback $rollback,
         protected string $storage,
+        /**
+         * Drops the web server's compiled code, called BEFORE the marker goes.
+         * Until then requests wait ("updating"); after it, a PHP-FPM worker that
+         * still held the old compiled class map in opcache answered "class not
+         * found" for about a second (the matrix's shared-hosting forum, 2026-12-02).
+         */
+        protected ?\Closure $dropStaleCode = null,
     ) {
+    }
+
+    protected function end(): void
+    {
+        if ($this->dropStaleCode !== null) {
+            ($this->dropStaleCode)();
+        }
+
+        Swapping::end($this->storage);
     }
 
     /**
@@ -44,7 +60,7 @@ class SwapFinisher
         $registered = $this->registrar->isRegistered();
 
         if ($registered) {
-            Swapping::end($this->storage);
+            $this->end();
         }
 
         return $result + ['registered' => $registered];
@@ -60,7 +76,7 @@ class SwapFinisher
     {
         $undone = $this->rollback->run();
         $this->registrar->rebuild();
-        Swapping::end($this->storage);
+        $this->end();
 
         return $undone;
     }

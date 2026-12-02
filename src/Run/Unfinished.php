@@ -9,6 +9,7 @@ use ErnestDefoe\Millwright\Apply\SwapFinisher;
 use ErnestDefoe\Millwright\Apply\Swapper;
 use ErnestDefoe\Millwright\Apply\Swapping;
 use ErnestDefoe\Millwright\Host\EarlyTranslator;
+use ErnestDefoe\Millwright\Host\Opcache;
 use ErnestDefoe\Millwright\Host\PhpOverride;
 use ErnestDefoe\Millwright\Host\StorageDir;
 use ErnestDefoe\Millwright\Plan\Change;
@@ -72,6 +73,32 @@ class Unfinished
         if ($outcome === 'waiting') {
             self::updating();
         }
+
+        if ($outcome !== 'gone') {
+            self::again();
+        }
+    }
+
+    /**
+     * After finishing or putting back: answer, never carry on booting. This
+     * process loaded Composer's autoloader BEFORE it was rebuilt, so its class
+     * map is the old one, and booting here would fail on the very classes that
+     * were just put right (the matrix's "next request boots" check, 2026-12-02).
+     * A page is asked for again at once; anything else gets "updating" and the
+     * admin page, or the client, simply tries again.
+     */
+    protected static function again(): never
+    {
+        $method = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
+
+        if (($method === 'GET' || $method === 'HEAD') && ! headers_sent()) {
+            http_response_code(307);
+            header('Location: '.(string) ($_SERVER['REQUEST_URI'] ?? '/'));
+            header('Cache-Control: no-store');
+            exit;
+        }
+
+        self::updating();
     }
 
     public function __construct(
@@ -137,7 +164,8 @@ class Unfinished
             new Swapper($this->translator, new Applier($this->translator, $this->vendorDir, $work->staging(), $work->trash(), $journal), $journal, $this->vendorDir),
             new Registrar($this->translator, $base, $work->root(), $composer),
             new Rollback($this->translator, $this->vendorDir, $work->trash(), $journal, $base, $work->root()),
-            $this->storagePath
+            $this->storagePath,
+            fn () => (new Opcache($this->translator))->clear(),
         );
     }
 
