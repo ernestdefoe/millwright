@@ -2,12 +2,12 @@
 
 namespace ErnestDefoe\Millwright\Work;
 
-use GuzzleHttp\ClientInterface;
-use GuzzleHttp\Exception\GuzzleException;
 use DOMDocument;
 use DOMElement;
 use DOMNode;
 use ErnestDefoe\Millwright\Config\AuthTokens;
+use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Exception\GuzzleException;
 
 /**
  * What an update gives you: every GitHub release between the installed version

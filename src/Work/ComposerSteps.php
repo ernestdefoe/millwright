@@ -29,8 +29,8 @@ use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Run\Steps;
 use Flarum\Extension\ExtensionManager;
 use Flarum\Foundation\Config;
-use GuzzleHttp\Client;
 use Flarum\Locale\TranslatorInterface;
+use GuzzleHttp\Client;
 use Illuminate\Database\ConnectionInterface;
 use RuntimeException;
 

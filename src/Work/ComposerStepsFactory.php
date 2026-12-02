@@ -8,8 +8,8 @@ use ErnestDefoe\Millwright\Run\Steps;
 use ErnestDefoe\Millwright\Run\StepsFactory;
 use Flarum\Foundation\Config;
 use Flarum\Foundation\Paths;
-use GuzzleHttp\Client;
 use Flarum\Locale\TranslatorInterface;
+use GuzzleHttp\Client;
 
 /**
  * Assembles a run's Composer, downloader and applier around that run's own
