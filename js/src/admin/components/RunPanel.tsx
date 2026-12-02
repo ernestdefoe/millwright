@@ -265,7 +265,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
           {this.watching ? ' ' + app.translator.trans('ernestdefoe-millwright.admin.run.watching_only', {}, true) : ''}
         </div>
       ) : null,
-      this.attrs.busy && !ended ? (
+      this.attrs.busy && !this.paused && !ended ? (
         <div className="Millwright-stall">{app.translator.trans('ernestdefoe-millwright.admin.run.another_driver')}</div>
       ) : null,
       /*
