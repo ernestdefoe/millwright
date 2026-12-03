@@ -41,7 +41,7 @@ CODE=""
 REMOTE=""
 BATCH=0
 SELF_UPDATE=0
-SELF_VERSION=1.25.10
+SELF_VERSION=1.25.11
 
 while [ $# -gt 0 ]; do
   case "$1" in

@@ -1,7 +1,7 @@
 import app from 'flarum/admin/app';
 import apiUrl from '../apiUrl';
 import { alertError, errorPayload } from '../errors';
-import { isSwappingAnswer, pollOutcome, runIsLive, runIsOver, shouldPoll } from '../runState';
+import { canStop, isSwappingAnswer, pollOutcome, runIsOver, shouldPoll } from '../runState';
 import { confirmStop, stopRun } from '../stopRun';
 import type { RollbackPayload, Run, StatePayload, StepPayload } from '../types';
 import Component, { type ComponentAttrs } from 'flarum/common/Component';
@@ -88,6 +88,8 @@ export default class RunPanel extends Component<RunPanelAttrs> {
   private paused = false;
   private swapping = false;
   private stopping = false;
+  /** Whether reading progress (GET /state) is failing too. */
+  private readsFailing = false;
 
   oncreate(vnode: Mithril.VnodeDOM<RunPanelAttrs, this>) {
     super.oncreate(vnode);
@@ -259,6 +261,14 @@ export default class RunPanel extends Component<RunPanelAttrs> {
           <div className="Millwright-stall">{app.translator.trans('ernestdefoe-millwright.admin.run.nothing_moved')}</div>
         ) : null}
 
+        {canStop(run) ? (
+          <div className="Millwright-runActions">
+            <Button className="Button Button--link Millwright-undo" disabled={this.stopping} onclick={() => confirmStop(() => this.stop(run.id))}>
+              {this.stopping ? app.translator.trans('ernestdefoe-millwright.admin.run.stopping') : app.translator.trans('ernestdefoe-millwright.admin.run.stop')}
+            </Button>
+          </div>
+        ) : null}
+
         {/*
          * A FINISHED update can be undone too, and the screen used to
          * offer that only on a failure. The endpoint, the journal and the
@@ -271,14 +281,6 @@ export default class RunPanel extends Component<RunPanelAttrs> {
          * back" sat first, as a full button, and read to a tester like a
          * cleanup of leftover files (ClaudiusH, 2026-10-07).
          */}
-        {runIsLive(run) ? (
-          <div className="Millwright-runActions">
-            <Button className="Button Button--link Millwright-undo" disabled={this.stopping} onclick={() => confirmStop(() => this.stop())}>
-              {this.stopping ? app.translator.trans('ernestdefoe-millwright.admin.run.stopping') : app.translator.trans('ernestdefoe-millwright.admin.run.stop')}
-            </Button>
-          </div>
-        ) : null}
-
         {done || rolled || failed ? (
           <div className="Millwright-runActions">
             <Button className="Button" onclick={() => this.attrs.ondismiss()}>
@@ -410,8 +412,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       .request<StepPayload>({
         method: 'POST',
         url: apiUrl() + '/millwright/step',
-        // A failed poll is counted and, after a few, explained in the panel itself. Flarum's
-        // own alert for each one stacked red errors at the foot of the page (SpikeNit, d/83).
+        // Counted and explained in the panel, not one alert per failed poll.
         errorHandler: () => {},
       })
       .then((data) => {
@@ -436,7 +437,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
          * next one picks up where the last left off. Backing off keeps a
          * struggling host from being hammered while it recovers.
          */
-        if (isSwappingAnswer(e?.status ?? null, errorPayload(e))) {
+        if (isSwappingAnswer(e?.status ?? null, errorPayload(e), e?.xhr?.getResponseHeader('X-Millwright') ?? null)) {
           this.swapping = true;
           m.redraw();
           setTimeout(() => this.tick(), 1500);
@@ -446,7 +447,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
         this.swapping = false;
         this.misses++;
         this.lastStatus = e?.status ?? null;
-        this.outcome = pollOutcome(this.lastStatus, this.misses);
+        this.outcome = pollOutcome(this.lastStatus, this.misses, this.readsFailing);
 
         if (this.outcome.action === 'pause') {
           // Said on screen, with Keep trying: never "continuing" silently.
@@ -487,6 +488,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       .request<StatePayload>({ method: 'GET', url: apiUrl() + '/millwright/state' })
       .then((data) => {
         this.watching = true;
+        this.readsFailing = false;
 
         if (data.run) {
           this.attrs.onprogress({ run: data.run, busy: true, stale: data.runIsStale });
@@ -505,12 +507,12 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       })
       .catch(() => {
         // Both endpoints unreachable. Now it really is a connectivity problem.
+        this.readsFailing = true;
         m.redraw();
         setTimeout(() => this.tick(), this.outcome.delayMs);
       });
   }
 
-  /** Undoing a run that worked is asked for, and says whether the database goes back too. */
   keepTrying() {
     this.paused = false;
     this.misses = 0;
@@ -518,10 +520,10 @@ export default class RunPanel extends Component<RunPanelAttrs> {
     this.poll();
   }
 
-  stop() {
+  stop(runId: string) {
     this.stopping = true;
     m.redraw();
-    stopRun()
+    stopRun(runId)
       .then((data) => {
         this.stopping = false;
         this.attrs.onprogress(data);
@@ -538,6 +540,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       });
   }
 
+  /** Undoing a run that worked is asked for, and says whether the database goes back too. */
   confirmRollback(run: Run) {
     const count = run.migrations?.length || 0;
 

@@ -4,7 +4,6 @@ import { confirmAction } from './components/ConfirmModal';
 import { alertError } from './errors';
 import type { StepPayload } from './types';
 
-/** Stop is asked for: what the update already changed stays until Undo. */
 export function confirmStop(stop: () => void) {
   confirmAction({
     title: app.translator.trans('ernestdefoe-millwright.admin.run.stop'),
@@ -15,14 +14,12 @@ export function confirmStop(stop: () => void) {
   });
 }
 
-/**
- * Ends the run between two steps (Api\Controller\StopController). Refused, with
- * the reason shown, while the new files are going in: that takes seconds.
- */
-export function stopRun(): Promise<StepPayload> {
+/** Names the run the admin confirmed, so a newer run is never stopped by mistake. */
+export function stopRun(runId: string): Promise<StepPayload> {
   return app.request<StepPayload>({
     method: 'POST',
     url: apiUrl() + '/millwright/stop',
+    body: { run: runId },
     errorHandler: alertError('ernestdefoe-millwright.admin.run.stop_failed'),
   });
 }
