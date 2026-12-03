@@ -89,6 +89,29 @@ PHP);
         $this->assertStringContainsString("\$baseDir . '/src/root.php'", $files);
     }
 
+    /**
+     * Before a swap: the plan's packages lose their entries while their files
+     * still exist, so a swap cut off after one of them moved cannot fail every
+     * request inside Composer's autoloader. The early bootstrap's own stays.
+     */
+    public function test_a_swap_withdraws_its_packages_entries_but_never_the_bootstrap(): void
+    {
+        mkdir($this->dir.'/vendor/ernestdefoe/millwright/bootstrap', 0775, true);
+        $hook = $this->dir.'/vendor/ernestdefoe/millwright/bootstrap/web-reset.php';
+        file_put_contents($hook, '<?php');
+        $files = $this->dir.'/vendor/composer/autoload_files.php';
+        file_put_contents($files, str_replace("return array(\n", "return array(\n    'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' => \$vendorDir . '/ernestdefoe/millwright/bootstrap/web-reset.php',\n", (string) file_get_contents($files)));
+
+        $dropped = AutoloadFiles::withdraw($this->dir.'/vendor', ['acme/kept', 'ernestdefoe/millwright'], $hook);
+
+        $this->assertSame([$this->dir.'/vendor/acme/kept/helpers.php'], $dropped);
+        $this->assertFileExists($this->dir.'/vendor/acme/kept/helpers.php', 'only the entry goes, never the file');
+        $left = (string) file_get_contents($files);
+        $this->assertStringNotContainsString('/acme/kept/helpers.php', $left);
+        $this->assertStringContainsString('/ernestdefoe/millwright/bootstrap/web-reset.php', $left);
+        $this->assertStringContainsString("\$baseDir . '/src/root.php'", $left);
+    }
+
     public function test_the_pruned_autoloader_still_loads(): void
     {
         AutoloadFiles::pruneMissing($this->dir.'/vendor');

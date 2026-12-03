@@ -2,6 +2,7 @@
 
 namespace ErnestDefoe\Millwright\Work;
 
+use ErnestDefoe\Millwright\Apply\Swapping;
 use ErnestDefoe\Millwright\Host\CoreVersion;
 use ErnestDefoe\Millwright\Host\FlarumUpdater;
 use ErnestDefoe\Millwright\Host\Opcache;
@@ -82,6 +83,11 @@ class Finaliser
          */
         if ($was !== null && $was === CoreVersion::onDisk($run->vendor())) {
             return $run->translator->trans('ernestdefoe-millwright.api.composer.core_same_version', ['version' => $was]);
+        }
+
+        $flag = $run->workDir.'/'.ComposerSteps::BRIDGE_STARTED;
+        if (@file_put_contents($flag, (string) time()) === false) {
+            throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.fs.write_failed', ['path' => $flag]));
         }
 
         try {
@@ -213,27 +219,32 @@ class Finaliser
     }
 
     /**
-     * Make Composer's record and autoloader match the tree, without letting it
-     * re-extract anything. See Registrar.
-     *
-     * Normally already done: the swap step registers in the same step where it
-     * can start a process, and Run\Unfinished does it at the start of the next
-     * web request where it cannot. This is the fallback for a run that reached
-     * here without either, and the place both are checked once more.
+     * The swap registers in its own step; this is the check that it did, and
+     * the fallback for a run carried over from 1.25.10, which left registration
+     * to a later request (its marker lived in storage/, where nothing reads it now).
      */
     protected function register(): string
     {
-        $registrar = $this->run->registrar();
+        $run = $this->run;
+        $registrar = $run->registrar();
 
         if (! $registrar->isRegistered()) {
-            $this->run->needsFreshCode();
+            $run->needsFreshCode();
             $this->planner->editRequirements();
             $registrar->register();
         }
 
         $this->site->dropStaleCode();
 
-        return $this->run->translator->trans('ernestdefoe-millwright.api.composer.registered');
+        if ((Swapping::read($run->vendor())['run'] ?? null) === $run->runId()) {
+            Swapping::end($run->translator, $run->vendor());
+        }
+
+        if ($run->storagePath !== '') {
+            @unlink(StorageDir::of($run->storagePath).'/swapping.json');
+        }
+
+        return $run->translator->trans('ernestdefoe-millwright.api.composer.registered');
     }
 
     /** @param list<string> $args */

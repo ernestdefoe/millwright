@@ -7,12 +7,7 @@ use Flarum\Console\AbstractCommand;
 use Flarum\Foundation\Paths;
 
 /**
- * `php flarum millwright:status`: whether an update is running, before anybody
- * touches vendor/. Exit status 0 idle, 1 running, 2 stopped while swapping files.
- *
- * Booting Flarum is exactly what a half-swapped forum cannot do, so the same
- * answer is also `vendor/bin/millwright-status`, which needs only Composer's
- * autoloader. See Run\Status.
+ * Needs a forum that boots; bin/millwright-status gives the same answer when it cannot.
  */
 class StatusCommand extends AbstractCommand
 {
@@ -29,7 +24,7 @@ class StatusCommand extends AbstractCommand
 
     protected function fire(): int
     {
-        $status = Status::of($this->paths->storage);
+        $status = Status::of($this->paths->storage, $this->paths->vendor);
 
         foreach ($status['lines'] as $line) {
             $this->info($line);

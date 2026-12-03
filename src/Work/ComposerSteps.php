@@ -38,6 +38,9 @@ class ComposerSteps implements Steps
 {
     public const SWAP = 'put the new files in place';
 
+    /** Written before the core bridge migrates: from then on files are never put back over the database. */
+    public const BRIDGE_STARTED = 'bridge.started';
+
     public function __construct(
         protected RunContext $run,
         protected Planner $planner,
@@ -114,35 +117,37 @@ class ComposerSteps implements Steps
     }
 
     /**
-     * Every package swapped, and Composer's record and autoloader rebuilt for
-     * them, in ONE step: the site is never left between the two by a step that
-     * ended. Requests that arrive meanwhile are answered by Run\Unfinished
-     * ("updating, back in a moment") instead of booting half-swapped code.
-     *
-     * Where Composer runs in this same process, it cannot register here: this
-     * process loaded code before the swap. The marker stays, and the next web
-     * request registers before Flarum boots (Run\Unfinished), which is fresh by
-     * construction. The 'register' item then finds it done.
-     *
-     * Anything that goes wrong puts every swapped package back before the
-     * error is reported, so a failed swap leaves the site as it was.
+     * Every package swapped, the autoloader rebuilt and, for a core that moved,
+     * the database brought up to date, all in ONE step and in that order, before
+     * the forum reopens. Requests meanwhile get "being updated" (Run\Unfinished).
+     * A failure before the core bridge puts everything back; the bridge undoes
+     * itself with the migration-aware Restore.
      */
     protected function swap(): string
     {
         $run = $this->run;
         $plan = $run->plan();
         $finisher = $this->finisher();
+        $vendor = $run->vendor();
 
         $this->planner->editRequirements();
 
+        // Registration runs in this process after the swap: load our own classes
+        // first, so a run that replaces Millwright never mixes two versions of them.
+        SwapFinisher::preload();
+
         if ($run->storagePath !== '') {
-            Swapping::begin($run->translator, $run->storagePath, $run->runId());
-            // The next request drops compiled code of the files about to change, before anything loads them.
+            Swapping::begin($run->translator, $vendor, $run->storagePath, $run->runId());
             Opcache::requestWebReset($run->storagePath);
         }
 
         try {
-            $result = $finisher->finish($plan, $run->composer->canSpawn());
+            $result = $finisher->finish($plan, $this->movesCore($plan) ? fn () => $this->finaliser->bridgeCore() : null);
+        } catch (Reverted $e) {
+            // The core bridge's own Restore put the files and autoloader back.
+            Swapping::end($run->translator, $vendor);
+
+            throw $e;
         } catch (Throwable $e) {
             throw new Reverted($e->getMessage(), $finisher->putBack());
         }
@@ -153,21 +158,10 @@ class ComposerSteps implements Steps
             $notes[] = $run->translator->trans('ernestdefoe-millwright.api.composer.autoload_files_pruned');
         }
 
-        if ($this->movesCore($plan)) {
-            try {
-                $notes[] = $this->finaliser->bridgeCore();
-            } catch (Reverted $e) {
-                // Its undo put the old files and autoloader back: nothing is being swapped any more.
-                Swapping::end($run->storagePath);
+        $notes[] = $run->translator->trans('ernestdefoe-millwright.api.composer.registered');
 
-                throw $e;
-            }
-        }
-
-        if ($result['registered']) {
-            $notes[] = $run->translator->trans('ernestdefoe-millwright.api.composer.registered');
-        } else {
-            $notes[] = $run->translator->trans('ernestdefoe-millwright.api.composer.register_next_request');
+        if ($result['bridged'] !== null) {
+            $notes[] = $result['bridged'];
         }
 
         return implode('. ', $notes);
@@ -176,13 +170,14 @@ class ComposerSteps implements Steps
     protected function finisher(): SwapFinisher
     {
         $run = $this->run;
-        $vendor = $run->vendorPath !== '' ? $run->vendorPath : $run->installPath.'/vendor';
+        $vendor = $run->vendor();
 
         return new SwapFinisher(
+            $run->translator,
             new Swapper($run->translator, $this->applier, $run->journal, $vendor),
             $run->registrar(),
             new Rollback($run->translator, $vendor, StorageDir::of($run->storagePath).'/trash', $run->journal, $run->installPath, $run->workDir),
-            $run->storagePath,
+            $vendor,
             fn () => $this->site->dropStaleCode(),
         );
     }

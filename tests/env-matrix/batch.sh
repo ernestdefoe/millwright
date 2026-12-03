@@ -44,10 +44,16 @@ for i in range(1, n + 1):
     packages[name] = {}
     for version, ns in (("1.0.0", "MwBatch"), ("1.1.0", "MwBatchRenamed")):
         cls = f"{ns}\\Ext{i:02d}"
+        autoload = {"psr-4": {cls + "\\": "src/"}}
+        # ext-05 loads a helpers file through autoload.files in 1.0.0 and drops it in
+        # 1.1.0: Composer requires those before Millwright's early bootstrap runs.
+        helpers = i == 5 and version == "1.0.0"
+        if helpers:
+            autoload["files"] = ["helpers.php"]
         meta = {
             "name": name, "version": version, "type": "flarum-extension",
             "require": {"flarum/core": "^2.0"},
-            "autoload": {"psr-4": {cls + "\\": "src/"}},
+            "autoload": autoload,
             "extra": {"flarum-extension": {"title": f"Batch {i:02d}"}},
         }
         zipname = f"ext-{i:02d}-{version}.zip"
@@ -55,6 +61,8 @@ for i in range(1, n + 1):
             z.writestr("composer.json", json.dumps({k: v for k, v in meta.items() if k != "version"}))
             # Loaded at boot: a stale autoloader cannot find the renamed class.
             z.writestr("extend.php", f"<?php\n\\{cls}\\Marker::touch();\n\nreturn [];\n")
+            if helpers:
+                z.writestr("helpers.php", "<?php\nfunction mwbatch_ext05_helper(): void\n{\n}\n")
             z.writestr("src/Marker.php", f"<?php\n\nnamespace {cls};\n\nclass Marker\n{{\n    public static function touch(): void\n    {{\n    }}\n}}\n")
         packages[name][version] = {**meta, "dist": {"url": f"{url}/{zipname}", "type": "zip"}}
 json.dump({"packages": packages}, open(f"{out}/packages.json", "w"))
@@ -210,7 +218,7 @@ $applier = new Applier($t, getcwd().'/vendor', $work->staging(), $work->trash(),
     if ($label === 'installed' && ++$n === (int) $after) posix_kill(posix_getpid(), SIGKILL);
 });
 $plan = array_map(fn ($r) => Change::fromArray($r), json_decode(file_get_contents($work->root().'/plan.json'), true)['changes']);
-Swapping::begin($t, 'storage', $id);
+Swapping::begin($t, getcwd().'/vendor', getcwd().'/storage', $id);
 (new Swapper($t, $applier, $journal, getcwd().'/vendor'))->swapAll($plan);
 PHP
   put "$WORK/kill.php" /tmp/mwm-kill.php
@@ -222,6 +230,12 @@ PHP
   else
     check "$ENV" "kill: swap stopped halfway" "$([ "${swapped:-0}" -ge 1 ] && [ "${swapped:-0}" -lt "$BATCH_N" ] && echo 1)" "$swapped of $BATCH_N swapped when killed"
   fi
+  # The first request after the kill: the admin page's own poll, as app.request sends it (no JSON
+  # Accept header), carrying a guessed updater token. It must get the JSON "updating" answer, never a
+  # booted Flarum, and it settles the swap.
+  local poll
+  poll=$(curl -s -m 120 -X POST -D "$WORK/poll.h" -H "X-CSRF-Token: x" -H "X-Extension-Manager-Token: guessed" "$URL/api/millwright/step")
+  check "$ENV" "kill: guessed updater token is not let through" "$(grep -qi '^x-millwright: updating' "$WORK/poll.h" && echo "$poll" | grep -q millwright_updating && echo 1)" "$(head -1 "$WORK/poll.h" | tr -d '\r'), $(echo "$poll" | cut -c1-80)"
   # The request that finishes the swap sends the visitor to the same page again
   # (its own class map is the old one); what they end up with is what counts.
   first=$(curl -sL -o /dev/null -m 120 -w '%{http_code} after %{num_redirects} redirect(s)' "$URL/")

@@ -1,7 +1,7 @@
 import app from 'flarum/admin/app';
 import apiUrl from '../apiUrl';
 import { alertError, errorPayload } from '../errors';
-import { isSwappingAnswer, pollOutcome, runIsLive, runIsOver, shouldPoll } from '../runState';
+import { canStop, isSwappingAnswer, pollOutcome, runIsOver, shouldPoll } from '../runState';
 import { confirmStop, stopRun } from '../stopRun';
 import type { RollbackPayload, Run, StatePayload, StepPayload } from '../types';
 import Component, { type ComponentAttrs } from 'flarum/common/Component';
@@ -86,6 +86,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
   private paused = false;
   private swapping = false;
   private stopping = false;
+  private readsFailing = false; // GET /state failing too
 
   /** The run the loop is following, so a new one starts with a clean slate. */
   private following: string | null = null;
@@ -281,11 +282,9 @@ export default class RunPanel extends Component<RunPanelAttrs> {
   }
 
   /**
-   * A FINISHED update can be undone too, and the screen used to
-   * offer that only on a failure. The endpoint, the journal and the
-   * trash all exist for exactly this — "it worked, and I wish it had
-   * not" is the rollback people actually need — so a button that only
-   * appears when something broke left the feature unreachable.
+   * Stop, only before any file has moved. Once a run is over, a FINISHED
+   * update can be undone too, not only a failed one: "it worked, and I wish
+   * it had not" is the rollback people actually need.
    *
    * But on a finished run it is the last resort, not the next step:
    * Dismiss leads, and Undo is a quiet link after it. "Put everything
@@ -293,10 +292,10 @@ export default class RunPanel extends Component<RunPanelAttrs> {
    * cleanup of leftover files (ClaudiusH, 2026-10-07).
    */
   actions(run: Run, done: boolean, rolled: boolean, failed: boolean) {
-    if (runIsLive(run)) {
+    if (canStop(run)) {
       return (
         <div className="Millwright-runActions">
-          <Button className="Button Button--link Millwright-undo" disabled={this.stopping} onclick={() => confirmStop(() => this.stop())}>
+          <Button className="Button Button--link Millwright-undo" disabled={this.stopping} onclick={() => confirmStop(() => this.stop(run.id))}>
             {this.stopping ? app.translator.trans('ernestdefoe-millwright.admin.run.stopping') : app.translator.trans('ernestdefoe-millwright.admin.run.stop')}
           </Button>
         </div>
@@ -475,7 +474,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
 
   /** A failed poll is never a failed update: the run's state is on disk, and the next call picks up from it. */
   private missed(e: RequestError) {
-    if (isSwappingAnswer(e?.status ?? null, errorPayload(e))) {
+    if (isSwappingAnswer(e?.status ?? null, errorPayload(e), e?.xhr?.getResponseHeader('X-Millwright') ?? null)) {
       this.swapping = true;
       m.redraw();
       setTimeout(() => this.tick(), 1500);
@@ -485,7 +484,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
     this.swapping = false;
     this.misses++;
     this.lastStatus = e?.status ?? null;
-    this.outcome = pollOutcome(this.lastStatus, this.misses);
+    this.outcome = pollOutcome(this.lastStatus, this.misses, this.readsFailing);
 
     if (this.outcome.action === 'pause') {
       // Said on screen, with Keep trying: never "continuing" silently.
@@ -509,6 +508,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       .request<StatePayload>({ method: 'GET', url: apiUrl() + '/millwright/state', errorHandler: () => {} })
       .then((data) => {
         this.watching = true;
+        this.readsFailing = false;
 
         if (data.run) {
           this.attrs.onprogress({ run: data.run, busy: true, stale: data.runIsStale });
@@ -527,6 +527,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       })
       .catch(() => {
         // Both endpoints unreachable. Now it really is a connectivity problem.
+        this.readsFailing = true;
         m.redraw();
         setTimeout(() => this.tick(), this.outcome.delayMs);
       });
@@ -539,10 +540,10 @@ export default class RunPanel extends Component<RunPanelAttrs> {
     this.poll();
   }
 
-  stop() {
+  stop(runId: string) {
     this.stopping = true;
     m.redraw();
-    stopRun()
+    stopRun(runId)
       .then((data) => {
         this.stopping = false;
         this.attrs.onprogress(data);
