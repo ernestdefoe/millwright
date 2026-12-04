@@ -141,7 +141,7 @@ class StepRunner
         }
 
         try {
-            return $this->work($run);
+            return $this->stopIfRequested($run) ?? $this->work($run);
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);
@@ -222,6 +222,26 @@ class StepRunner
      * doItem must be idempotent: repeating work is recoverable, skipping
      * it silently is not.
      */
+    /** Stop pressed while a step held the lock: honoured here, between items. */
+    protected function stopIfRequested(Run $run): ?Run
+    {
+        $stop = Stopping::pending($this->store->dir(), $run->id);
+
+        if ($stop === null) {
+            return null;
+        }
+
+        $run = $this->store->load($run->id) ?? $run;
+
+        if (Stopping::allowed($run)) {
+            return Stopping::stop($this->translator, $this->store, $run, $stop['name'], $stop['base']);
+        }
+
+        @unlink($this->store->dir()."/{$run->id}/".Stopping::FILE);
+
+        return null;
+    }
+
     protected function work(Run $run): Run
     {
         $id = $run->id;

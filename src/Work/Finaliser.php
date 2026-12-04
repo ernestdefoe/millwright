@@ -99,6 +99,8 @@ class Finaliser
 
             return $run->translator->trans('ernestdefoe-millwright.api.composer.core_moved', ['from' => $was, 'to' => $now]);
         } catch (Throwable $e) {
+            // Before Restore moves anything: a cut-off restore is resumed backwards.
+            Swapping::back($run->translator, $run->vendor());
             $restore = $run->restore();
 
             if ($restore === null || ! $restore->possible()) {
@@ -232,9 +234,8 @@ class Finaliser
             $run->needsFreshCode();
             $this->planner->editRequirements();
             $registrar->register();
+            $this->site->dropStaleCode();
         }
-
-        $this->site->dropStaleCode();
 
         if ((Swapping::read($run->vendor())['run'] ?? null) === $run->runId()) {
             Swapping::end($run->translator, $run->vendor());

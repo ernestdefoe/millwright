@@ -440,9 +440,9 @@ export default class RunPanel extends Component<RunPanelAttrs> {
    * exactly that happen twice: "it stayed on the first step the whole
    * time", on a run that had in fact finished.
    *
-   * /millwright/state is a GET and is documented as never advancing
-   * anything. So when we cannot drive, we watch. The run still moves —
-   * the worker is doing it — and the screen finally says so.
+   * /millwright/state is a GET that does not take the run's lock (the forum
+   * may still settle a stopped swap or carry an idle run on around any
+   * request). So when we cannot drive, we watch, and the screen says so.
    */
   tick() {
     if (!this.polling) return;
@@ -545,7 +545,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
     m.redraw();
     stopRun(runId)
       .then((data) => {
-        this.stopping = false;
+        this.stopping = !!(data as { stopping?: boolean }).stopping && !runIsOver(data.run); // the next step stops it
         this.attrs.onprogress(data);
 
         if (runIsOver(data.run)) {

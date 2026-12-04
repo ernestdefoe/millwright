@@ -552,6 +552,21 @@ class Planner
             throw new RuntimeException($permissions->explain($blocked));
         }
 
-        return $run->translator->trans('ernestdefoe-millwright.api.composer.permissions_ok').($setAside !== '' ? '. '.$setAside : '');
+        return $run->translator->trans('ernestdefoe-millwright.api.composer.permissions_ok').($setAside !== '' ? '. '.$setAside : '').$this->copyWarning();
+    }
+
+    /**
+     * The swap is renames only when the run's folder and vendor/ share a
+     * filesystem; otherwise every package is copied while the forum answers
+     * "being updated" (common with Docker volumes). Said up front, not hidden.
+     */
+    protected function copyWarning(): string
+    {
+        $here = @stat($this->run->workDir);
+        $vendor = @stat($this->run->vendor());
+
+        return is_array($here) && is_array($vendor) && $here['dev'] !== $vendor['dev']
+            ? '. '.$this->run->translator->trans('ernestdefoe-millwright.api.composer.swap_copies')
+            : '';
     }
 }

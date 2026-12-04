@@ -15,7 +15,6 @@ use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Run\Steps;
 use GuzzleHttp\ClientInterface;
 use RuntimeException;
-use Throwable;
 
 /**
  * A real update, broken into pieces small enough that no single one needs a long
@@ -39,7 +38,7 @@ class ComposerSteps implements Steps
     public const SWAP = 'put the new files in place';
 
     /** Written before the core bridge migrates: from then on files are never put back over the database. */
-    public const BRIDGE_STARTED = 'bridge.started';
+    public const BRIDGE_STARTED = SwapFinisher::BRIDGE_STARTED;
 
     public function __construct(
         protected RunContext $run,
@@ -130,6 +129,18 @@ class ComposerSteps implements Steps
         $finisher = $this->finisher();
         $vendor = $run->vendor();
 
+        // A put-back that was cut off is only ever carried on backwards (a forward
+        // marker written here would finish over half-restored packages).
+        if ($finisher->putBackDone()) {
+            Swapping::end($run->translator, $vendor);
+
+            throw new Reverted($run->translator->trans('ernestdefoe-millwright.api.run.put_back_resumed'), []);
+        }
+
+        if ((Swapping::read($vendor)['direction'] ?? null) === Swapping::BACK) {
+            throw new Reverted($run->translator->trans('ernestdefoe-millwright.api.run.put_back_resumed'), $finisher->putBack());
+        }
+
         $this->planner->editRequirements();
 
         // Registration runs in this process after the swap: load our own classes
@@ -141,16 +152,7 @@ class ComposerSteps implements Steps
             Opcache::requestWebReset($run->storagePath);
         }
 
-        try {
-            $result = $finisher->finish($plan, $this->movesCore($plan) ? fn () => $this->finaliser->bridgeCore() : null);
-        } catch (Reverted $e) {
-            // The core bridge's own Restore put the files and autoloader back.
-            Swapping::end($run->translator, $vendor);
-
-            throw $e;
-        } catch (Throwable $e) {
-            throw new Reverted($e->getMessage(), $finisher->putBack());
-        }
+        $result = $finisher->finishOrPutBack($plan, $this->movesCore($plan) ? fn () => $this->finaliser->bridgeCore() : null);
 
         $notes = [$run->translator->trans('ernestdefoe-millwright.api.composer.swapped', ['count' => count($plan)])];
 
@@ -178,6 +180,7 @@ class ComposerSteps implements Steps
             $run->registrar(),
             new Rollback($run->translator, $vendor, StorageDir::of($run->storagePath).'/trash', $run->journal, $run->installPath, $run->workDir),
             $vendor,
+            $run->workDir,
             fn () => $this->site->dropStaleCode(),
         );
     }

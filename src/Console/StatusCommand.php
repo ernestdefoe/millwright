@@ -19,7 +19,7 @@ class StatusCommand extends AbstractCommand
     protected function configure(): void
     {
         $this->setName('millwright:status')
-            ->setDescription('Say whether a Millwright update is running (exit 0 idle, 1 running, 2 stopped while swapping files)');
+            ->setDescription('Say whether a Millwright update is running (exit 0 idle, 1 running, 2 stopped while swapping files, 3 stuck)');
     }
 
     protected function fire(): int

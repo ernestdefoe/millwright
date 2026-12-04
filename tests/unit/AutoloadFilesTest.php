@@ -112,6 +112,28 @@ PHP);
         $this->assertStringContainsString("\$baseDir . '/src/root.php'", $left);
     }
 
+    /** A withdraw that could not be written must stop the swap before anything moves. */
+    public function test_a_withdraw_that_cannot_be_written_fails_loudly(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('root can write anything');
+        }
+
+        chmod($this->dir.'/vendor/composer', 0555);
+
+        $threw = false;
+
+        try {
+            AutoloadFiles::withdraw($this->dir.'/vendor', ['acme/kept'], '');
+        } catch (\RuntimeException) {
+            $threw = true;
+        } finally {
+            chmod($this->dir.'/vendor/composer', 0775);
+        }
+
+        $this->assertTrue($threw, 'a withdraw that was not written must not pass silently');
+    }
+
     public function test_the_pruned_autoloader_still_loads(): void
     {
         AutoloadFiles::pruneMissing($this->dir.'/vendor');

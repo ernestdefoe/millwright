@@ -93,6 +93,51 @@ class SwapTest extends TestCase
         $this->assertNull(Swapping::read($this->site('vendor')), 'the site would keep answering "being updated"');
     }
 
+    /**
+     * Ian, #5659: the apply item ran again after a recovery (or after a kill
+     * once registered) and withdrew the autoload.files entries the rebuild had
+     * written, for good. With core in the plan every request then fataled.
+     */
+    public function test_running_the_swap_again_after_it_was_registered_keeps_the_autoload_entries(): void
+    {
+        $this->swapKilledAt('completed', 'acme/p20');
+        $this->assertSame('finished', $this->unfinished()->settle(Swapping::FORWARD));
+        $this->assertSame(1, $this->storedRun()?->index, 'recovery did not record the swap item as done');
+
+        $entries = $this->site('vendor/composer/autoload_files.php');
+        file_put_contents($entries, "<?php\n\n\$vendorDir = dirname(__DIR__);\n\$baseDir = dirname(\$vendorDir);\n\nreturn array(\n    '0123456789abcdef0123456789abcdef' => \$vendorDir . '/acme/p3/src/Deep.php',\n);\n");
+        self::$composerCalls = [];
+        Swapping::begin(EnglishTranslator::make(), $this->site('vendor'), $this->site('storage'), self::RUN);
+
+        $this->unfinished()->settle(Swapping::FORWARD);
+
+        $this->assertStringContainsString('/acme/p3/src/Deep.php', (string) file_get_contents($entries), 'the rebuilt entry was withdrawn again');
+    }
+
+    /**
+     * Ian, #5659: once the core bridge has started, a failure after it must
+     * never put the old files back over the database it may have migrated.
+     */
+    public function test_a_failure_after_the_core_bridge_started_never_puts_files_back(): void
+    {
+        $this->withCore();
+        $plan = array_map(fn ($r) => Change::fromArray($r), json_decode((string) file_get_contents($this->work('plan.json')), true)['changes']);
+
+        try {
+            $this->finisher()->finishOrPutBack($plan, function (): string {
+                file_put_contents($this->work(ComposerSteps::BRIDGE_STARTED), (string) time());
+
+                throw new \RuntimeException('the migration ran and then the restore refused');
+            });
+            $this->fail('the failure must be reported');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('restore refused', $e->getMessage());
+        }
+
+        $this->assertSame('new flarum/core', $this->content('vendor/flarum/core'), 'old core files went back over a migrated database');
+        $this->assertNotNull(Swapping::read($this->site('vendor')), 'the guard must stay up so the next request finishes forwards');
+    }
+
     public function test_a_swap_that_cannot_be_finished_is_put_back(): void
     {
         $before = $this->snapshot();
@@ -105,6 +150,69 @@ class SwapTest extends TestCase
         $this->assertSame((string) file_get_contents($this->work('composer.lock.before')), (string) file_get_contents($this->site('composer.lock')));
         $this->assertNull(Swapping::read($this->site('vendor')));
         $this->assertSame(Run::ROLLBACK, $this->storedRun()?->state);
+    }
+
+    /**
+     * Ian, #5659: a put-back that finished but was cut off before the guard came
+     * down must never be finished forwards by whatever drives the run next.
+     */
+    public function test_a_finished_put_back_is_never_redone_forwards(): void
+    {
+        $before = $this->snapshot();
+        exec('rm -rf '.escapeshellarg($this->work('staging/acme/p30')));
+        $this->swapKilledAt('stashed', 'acme/p20');
+        $this->assertSame('put back', $this->unfinished()->settle(Swapping::FORWARD));
+
+        // As if cut off after the put-back, and a driver then wrote a forward marker again.
+        Swapping::begin(EnglishTranslator::make(), $this->site('vendor'), $this->site('storage'), self::RUN);
+        $this->assertSame('put back', $this->unfinished()->settle(Swapping::FORWARD));
+
+        $this->assertSame($before, $this->snapshot());
+        $this->assertNull(Swapping::read($this->site('vendor')));
+    }
+
+    /**
+     * Ian, #5659: a swap that replaces Millwright itself leaves its package absent
+     * between two renames. The files entry points at a copy outside the package,
+     * which then loads Millwright from the run's staged copy.
+     */
+    public function test_a_self_update_keeps_the_early_bootstrap_loadable_while_its_package_is_absent(): void
+    {
+        $own = $this->site('vendor/ernestdefoe/millwright');
+        $staged = $this->work('staging/ernestdefoe/millwright');
+        foreach ([$own, $staged] as $dir) {
+            @mkdir($dir.'/bootstrap', 0775, true);
+            @mkdir($dir.'/src', 0775, true);
+            file_put_contents($dir.'/bootstrap/web-reset.php', '<?php // stub');
+        }
+        file_put_contents($staged.'/src/Probe.php', '<?php namespace ErnestDefoe\\Millwright; class Probe {}');
+        $entries = $this->site('vendor/composer/autoload_files.php');
+        file_put_contents($entries, "<?php\n\n\$vendorDir = dirname(__DIR__);\n\$baseDir = dirname(\$vendorDir);\n\nreturn array(\n    'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' => \$vendorDir . '/ernestdefoe/millwright/bootstrap/web-reset.php',\n);\n");
+
+        $swapper = new Swapper(EnglishTranslator::make(), $this->applier(), $this->journal(), $this->site('vendor'));
+        $swapper->protectOwnBootstrap([new Change(Change::REPLACE, 'ernestdefoe/millwright', '1.0.0', '2.0.0')]);
+
+        $this->assertStringContainsString("'/".Swapper::EARLY_COPY."'", (string) file_get_contents($entries));
+
+        // Between the renames: the package is gone, its new version still staged.
+        exec('rm -rf '.escapeshellarg($own));
+        $early = $this->site('vendor/'.Swapper::EARLY_COPY);
+        exec('php -r '.escapeshellarg('require "'.$early.'"; echo class_exists("ErnestDefoe\\Millwright\\Probe") ? "loaded" : "missing";'), $out);
+
+        $this->assertSame(['loaded'], $out, 'the early bootstrap could not load Millwright while its package was absent');
+    }
+
+    /** The swap itself redirects the entry when its plan replaces Millwright. */
+    public function test_a_swap_that_replaces_millwright_redirects_its_bootstrap_entry_first(): void
+    {
+        $entries = $this->site('vendor/composer/autoload_files.php');
+        file_put_contents($entries, "<?php\n\n\$vendorDir = dirname(__DIR__);\n\$baseDir = dirname(\$vendorDir);\n\nreturn array(\n    'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' => \$vendorDir . '/ernestdefoe/millwright/bootstrap/web-reset.php',\n);\n");
+        $this->tree($this->site('vendor/ernestdefoe/millwright'), 'old millwright');
+        $this->tree($this->work('staging/ernestdefoe/millwright'), 'new millwright');
+
+        (new Swapper(EnglishTranslator::make(), $this->applier(), $this->journal(), $this->site('vendor')))->swapAll([new Change(Change::REPLACE, 'ernestdefoe/millwright', '1.0.0', '2.0.0')]);
+
+        $this->assertStringContainsString("'/".Swapper::EARLY_COPY."'", (string) file_get_contents($entries));
     }
 
     /** Once a put-back has begun, a later recovery goes on backwards even when finishing forwards would work. */
@@ -215,11 +323,15 @@ class SwapTest extends TestCase
         $this->assertStringNotContainsString('/acme/p3/', (string) file_get_contents($this->site('vendor/composer/autoload_files.php')));
     }
 
-    public function test_nothing_happens_when_no_swap_is_unfinished(): void
+    /**
+     * The bootstrap saw the marker, another request settled it before this one
+     * got here: this process still holds the class map from before the rebuild.
+     */
+    public function test_a_marker_settled_by_another_request_sends_this_one_round_again(): void
     {
         Swapping::end(EnglishTranslator::make(), $this->site('vendor'));
 
-        $this->assertSame(Unfinished::PASS, Unfinished::respond($this->site('vendor'), [], fn () => $this->unfinished()));
+        $this->assertSame(Unfinished::AGAIN, Unfinished::respond($this->site('vendor'), [], fn () => $this->unfinished()));
         $this->assertSame('old acme/p1', $this->content('vendor/acme/p1'));
     }
 
@@ -289,6 +401,33 @@ class SwapTest extends TestCase
                 };
             }
         };
+    }
+
+    private function finisher(): \ErnestDefoe\Millwright\Apply\SwapFinisher
+    {
+        $journal = $this->journal();
+        $composer = new class(EnglishTranslator::make(), $this->site('')) extends ComposerRunner {
+            public function inProcess(): bool
+            {
+                return false;
+            }
+
+            public function run(array $args, int $timeout = 600): array
+            {
+                SwapTest::$composerCalls[] = $args;
+
+                return ['code' => 0, 'output' => 'Nothing to install, update or remove'];
+            }
+        };
+
+        return new \ErnestDefoe\Millwright\Apply\SwapFinisher(
+            EnglishTranslator::make(),
+            new Swapper(EnglishTranslator::make(), $this->applier(), $journal, $this->site('vendor')),
+            new \ErnestDefoe\Millwright\Work\Registrar(EnglishTranslator::make(), $this->site(''), $this->work(''), $composer),
+            new \ErnestDefoe\Millwright\Apply\Rollback(EnglishTranslator::make(), $this->site('vendor'), $this->site('storage/millwright/trash'), $journal, $this->site(''), $this->work('')),
+            $this->site('vendor'),
+            rtrim($this->work(''), '/'),
+        );
     }
 
     private function storedRun(): ?Run

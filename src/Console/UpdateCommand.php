@@ -382,6 +382,9 @@ class UpdateCommand extends AbstractCommand
      */
     protected function pump(Run $run): int
     {
+        // Continuation leaves a run alone while the command line drives it (or stopped it on purpose).
+        @touch((new WorkDir($this->translator, $this->paths->storage, $run->id))->root().'/'.\ErnestDefoe\Millwright\Run\Continuation::CLI_DRIVEN);
+
         $deadline = time() + max(60, (int) $this->input->getOption('timeout'));
         $replacedItself = false;
 
