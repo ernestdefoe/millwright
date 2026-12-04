@@ -14,8 +14,13 @@ use Flarum\Locale\TranslatorInterface;
  */
 class Swapper
 {
+    public const OWN_PACKAGE = 'ernestdefoe/millwright';
+
     /** The early bootstrap's own `autoload.files` entry, which must survive every swap. */
-    public const OWN_BOOTSTRAP = 'ernestdefoe/millwright/bootstrap/web-reset.php';
+    public const OWN_BOOTSTRAP = self::OWN_PACKAGE.'/bootstrap/web-reset.php';
+
+    /** Where that entry points while a swap replaces Millwright itself (bootstrap/early.php). */
+    public const EARLY_COPY = '.millwright-early.php';
 
     public function __construct(
         protected TranslatorInterface $translator,
@@ -55,11 +60,16 @@ class Swapper
          * early bootstrap runs, so an entry whose file a cut-off swap took away
          * would fail every request before the recovery could start.
          */
-        AutoloadFiles::withdraw(
-            $this->vendorDir,
-            array_map(fn (Change $c) => $c->relativePath(), $plan),
-            rtrim($this->vendorDir, '/').'/'.self::OWN_BOOTSTRAP
-        );
+        try {
+            $this->protectOwnBootstrap($plan);
+            AutoloadFiles::withdraw(
+                $this->vendorDir,
+                array_map(fn (Change $c) => $c->relativePath(), $plan),
+                rtrim($this->vendorDir, '/').'/'.self::OWN_BOOTSTRAP
+            );
+        } catch (\RuntimeException $e) {
+            throw new \RuntimeException($this->translator->trans('ernestdefoe-millwright.api.fs.write_failed', ['path' => $e->getMessage()]), 0, $e);
+        }
 
         $this->applier->finishInterrupted();
         $done = $this->done();
@@ -78,6 +88,31 @@ class Swapper
         $this->forgetCompiled($plan);
 
         return ['swapped' => $swapped, 'prunedFiles' => $pruned];
+    }
+
+    /**
+     * A plan that moves Millwright's own package would leave its files entry
+     * pointing into an absent folder between the two renames: point it at a copy
+     * of bootstrap/early.php in vendor/ for the length of the swap.
+     *
+     * @param list<Change> $plan
+     */
+    public function protectOwnBootstrap(array $plan): void
+    {
+        if (array_filter($plan, fn (Change $c) => $c->package === self::OWN_PACKAGE) === []) {
+            return;
+        }
+
+        $copy = rtrim($this->vendorDir, '/').'/'.self::EARLY_COPY;
+        $template = dirname(__DIR__, 2).'/bootstrap/early.php';
+
+        if (! @copy($template, $copy.'.tmp') || ! @rename($copy.'.tmp', $copy)) {
+            @unlink($copy.'.tmp');
+
+            throw new \RuntimeException($copy);
+        }
+
+        AutoloadFiles::redirect($this->vendorDir, self::OWN_BOOTSTRAP, self::EARLY_COPY);
     }
 
     /**

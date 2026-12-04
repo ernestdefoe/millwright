@@ -27,6 +27,11 @@ class RunStore
     ) {
     }
 
+    public function dir(): string
+    {
+        return rtrim($this->dir, '/');
+    }
+
     public function save(Run $run): void
     {
         $this->ensureDir();

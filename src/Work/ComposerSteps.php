@@ -45,16 +45,16 @@ use RuntimeException;
  *
  * Every doItem() has to be safe to run twice. The driver saves progress AFTER
  * the work, so a process killed in between asks for the same item again on
- * resume. Fetch checks whether the package is already staged; apply's stash is a
- * no-op when the source is already gone; the finalise commands are all
- * idempotent by nature. That is a property to preserve, not an accident.
+ * resume. Fetch checks whether the package is already staged; the swap skips
+ * what its journal records as done and, once registered, everything; the
+ * finalise commands are all idempotent by nature. That is a property to
+ * preserve, not an accident.
  */
 class ComposerSteps implements Steps
 {
     public const SWAP = 'put the new files in place';
 
-    /** Written before the core bridge migrates: from then on files are never put back over the database. */
-    public const BRIDGE_STARTED = 'bridge.started';
+    public const BRIDGE_STARTED = SwapFinisher::BRIDGE_STARTED;
 
     public function __construct(
         protected TranslatorInterface $translator,
@@ -643,6 +643,18 @@ class ComposerSteps implements Steps
         $finisher = $this->finisher();
         $vendor = $this->vendor();
 
+        // A put-back that was cut off is only ever carried on backwards (a forward
+        // marker written here would finish over half-restored packages).
+        if ($finisher->putBackDone()) {
+            Swapping::end($this->translator, $vendor);
+
+            throw new Reverted($this->translator->trans('ernestdefoe-millwright.api.run.put_back_resumed'), []);
+        }
+
+        if ((Swapping::read($vendor)['direction'] ?? null) === Swapping::BACK) {
+            throw new Reverted($this->translator->trans('ernestdefoe-millwright.api.run.put_back_resumed'), $finisher->putBack());
+        }
+
         $this->editRequirements();
 
         // Registration runs in this process after the swap: load our own classes
@@ -654,16 +666,7 @@ class ComposerSteps implements Steps
             Opcache::requestWebReset($this->storagePath);
         }
 
-        try {
-            $result = $finisher->finish($plan, $this->movesCore($plan) ? fn () => $this->bridgeCore() : null);
-        } catch (Reverted $e) {
-            // The core bridge's own Restore put the files and autoloader back.
-            Swapping::end($this->translator, $vendor);
-
-            throw $e;
-        } catch (\Throwable $e) {
-            throw new Reverted($e->getMessage(), $finisher->putBack());
-        }
+        $result = $finisher->finishOrPutBack($plan, $this->movesCore($plan) ? fn () => $this->bridgeCore() : null);
 
         $notes = [$this->translator->trans('ernestdefoe-millwright.api.composer.swapped', ['count' => count($plan)])];
 
@@ -695,8 +698,24 @@ class ComposerSteps implements Steps
             $this->registrar(),
             new Rollback($this->translator, $vendor, StorageDir::of($this->storagePath).'/trash', $this->journal, $this->installPath, $this->workDir),
             $vendor,
+            $this->workDir,
             fn () => $this->dropStaleCode(),
         );
+    }
+
+    /**
+     * The swap is renames only when the run's folder and vendor/ share a
+     * filesystem; otherwise every package is copied while the forum answers
+     * "being updated" (common with Docker volumes). Said up front, not hidden.
+     */
+    protected function copyWarning(): string
+    {
+        $here = @stat($this->workDir);
+        $vendor = @stat($this->vendor());
+
+        return is_array($here) && is_array($vendor) && $here['dev'] !== $vendor['dev']
+            ? '. '.$this->translator->trans('ernestdefoe-millwright.api.composer.swap_copies')
+            : '';
     }
 
     protected function registrar(): Registrar
@@ -775,6 +794,8 @@ class ComposerSteps implements Steps
 
             return $this->translator->trans('ernestdefoe-millwright.api.composer.core_moved', ['from' => $was, 'to' => $now]);
         } catch (\Throwable $e) {
+            // Before Restore moves anything: a cut-off restore is resumed backwards.
+            Swapping::back($this->translator, $this->vendor());
             $restore = $this->restore();
 
             if ($restore === null || ! $restore->possible()) {
@@ -1264,7 +1285,7 @@ class ComposerSteps implements Steps
             throw new RuntimeException($permissions->explain($blocked));
         }
 
-        return $this->translator->trans('ernestdefoe-millwright.api.composer.permissions_ok').($setAside !== '' ? '. '.$setAside : '');
+        return $this->translator->trans('ernestdefoe-millwright.api.composer.permissions_ok').($setAside !== '' ? '. '.$setAside : '').$this->copyWarning();
     }
 
     /**
@@ -1280,9 +1301,8 @@ class ComposerSteps implements Steps
             $this->needsFreshCode();
             $this->editRequirements();
             $registrar->register();
+            $this->dropStaleCode();
         }
-
-        $this->dropStaleCode();
 
         if ((Swapping::read($this->vendor())['run'] ?? null) === basename($this->workDir)) {
             Swapping::end($this->translator, $this->vendor());
