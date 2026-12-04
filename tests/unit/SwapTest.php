@@ -202,6 +202,19 @@ class SwapTest extends TestCase
         $this->assertSame(['loaded'], $out, 'the early bootstrap could not load Millwright while its package was absent');
     }
 
+    /** The swap itself redirects the entry when its plan replaces Millwright. */
+    public function test_a_swap_that_replaces_millwright_redirects_its_bootstrap_entry_first(): void
+    {
+        $entries = $this->site('vendor/composer/autoload_files.php');
+        file_put_contents($entries, "<?php\n\n\$vendorDir = dirname(__DIR__);\n\$baseDir = dirname(\$vendorDir);\n\nreturn array(\n    'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' => \$vendorDir . '/ernestdefoe/millwright/bootstrap/web-reset.php',\n);\n");
+        $this->tree($this->site('vendor/ernestdefoe/millwright'), 'old millwright');
+        $this->tree($this->work('staging/ernestdefoe/millwright'), 'new millwright');
+
+        (new Swapper(EnglishTranslator::make(), $this->applier(), $this->journal(), $this->site('vendor')))->swapAll([new Change(Change::REPLACE, 'ernestdefoe/millwright', '1.0.0', '2.0.0')]);
+
+        $this->assertStringContainsString("'/".Swapper::EARLY_COPY."'", (string) file_get_contents($entries));
+    }
+
     /** Once a put-back has begun, a later recovery goes on backwards even when finishing forwards would work. */
     public function test_a_put_back_that_was_interrupted_is_resumed_backwards(): void
     {

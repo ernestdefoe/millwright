@@ -121,14 +121,17 @@ PHP);
 
         chmod($this->dir.'/vendor/composer', 0555);
 
+        $threw = false;
+
         try {
             AutoloadFiles::withdraw($this->dir.'/vendor', ['acme/kept'], '');
-            $this->fail('a withdraw that was not written must not pass silently');
         } catch (\RuntimeException) {
-            $this->addToAssertionCount(1);
+            $threw = true;
         } finally {
             chmod($this->dir.'/vendor/composer', 0775);
         }
+
+        $this->assertTrue($threw, 'a withdraw that was not written must not pass silently');
     }
 
     public function test_the_pruned_autoloader_still_loads(): void
