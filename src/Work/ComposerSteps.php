@@ -744,7 +744,7 @@ class ComposerSteps implements Steps
             $notes = $core ? [$this->bridgeCore()] : [];
 
             if ($handOver) {
-                $settings = resolve(SettingsRepositoryInterface::class);
+                $settings = $this->settings();
                 $enabled = json_decode((string) $settings->get('extensions_enabled', '[]'), true);
                 $settings->set('extensions_enabled', json_encode(HandOver::enabled(is_array($enabled) ? array_values($enabled) : [])));
                 $notes[] = $this->translator->trans('ernestdefoe-millwright.api.composer.handed_over');
@@ -768,7 +768,7 @@ class ComposerSteps implements Steps
         }
 
         foreach (['', 'api'] as $path) {
-            $answer = (new SiteHealth($this->translator, new Client(), $this->siteUrl.$path))->check();
+            $answer = (new SiteHealth($this->translator, $this->http(), $this->siteUrl.$path))->check();
 
             if (! $answer['ok']) {
                 return $this->translator->trans('ernestdefoe-millwright.api.composer.put_back_not_answering', ['url' => $this->siteUrl.$path, 'why' => $answer['why'], 'steps' => $this->recoverySteps()]);
@@ -817,7 +817,7 @@ class ComposerSteps implements Steps
      */
     protected function bridgeCore(): string
     {
-        $db = resolve(ConnectionInterface::class);
+        $db = $this->db();
         $ledger = new MigrationLedger($this->translator, $this->workDir);
         $ledger->before($db);
         $was = $db->table('settings')->where('key', 'version')->value('value');
@@ -839,6 +839,16 @@ class ComposerSteps implements Steps
             throw new RuntimeException($this->translator->trans('ernestdefoe-millwright.api.fs.write_failed', ['path' => $this->workDir.'/'.self::BRIDGE_STARTED]));
         }
 
+        /*
+         * Flarum 2.1's migrate re-saves extensions_enabled without any extension
+         * whose files are missing, and a swap that removes Millwright has moved
+         * its files away by then. Put back as it was if the database step
+         * fails, before Restore runs Millwright's own commands (2.1.0-beta.3
+         * rehearsal: the put-back left Millwright disabled).
+         */
+        $settings = $this->settings();
+        $enabledBefore = $settings->get('extensions_enabled');
+
         try {
             (new Opcache($this->translator))->clear();
 
@@ -848,7 +858,7 @@ class ComposerSteps implements Steps
                 }
                 $this->flarum('migrate', '');
             } else {
-                (new FlarumUpdater($this->translator, new Client(), $this->siteUrl, (array) (resolve(Config::class)['database'] ?? []), $this->storagePath))->migrate();
+                (new FlarumUpdater($this->translator, $this->http(), $this->siteUrl, (array) (resolve(Config::class)['database'] ?? []), $this->storagePath))->migrate();
             }
 
             $now = $db->table('settings')->where('key', 'version')->value('value');
@@ -863,18 +873,37 @@ class ComposerSteps implements Steps
 
             return $this->translator->trans('ernestdefoe-millwright.api.composer.core_moved', ['from' => $was, 'to' => $now]);
         } catch (\Throwable $e) {
+            /*
+             * What migrate did run before it failed, recorded while the new
+             * files (and their down steps) are still in place: without it
+             * Restore reverses nothing and the old core runs on a partly
+             * migrated database (2.1.0-beta.3 rehearsal: 3 core migrations left).
+             */
+            $unrecorded = null;
+
+            try {
+                $ledger->after($db, $this->extensions(), $this->vendorPath);
+            } catch (\Throwable $t) {
+                // Restore still puts the files and the recorded version back; the admin is told what it could not reverse.
+                $unrecorded = ' '.$this->translator->trans('ernestdefoe-millwright.api.composer.migrations_unrecorded', ['error' => $t->getMessage()]);
+            }
+
             // Before Restore moves anything: a cut-off restore is resumed backwards.
             Swapping::back($this->translator, $this->vendor());
+
+            if (is_string($enabledBefore)) {
+                $settings->set('extensions_enabled', $enabledBefore);
+            }
             $restore = $this->restore();
 
             if ($restore === null || ! $restore->possible()) {
-                throw new RuntimeException($this->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed', ['error' => $e->getMessage()]));
+                throw new RuntimeException($this->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed', ['error' => $e->getMessage()]).$unrecorded);
             }
 
             $done = $restore->run();
 
             throw new Reverted(
-                $this->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed_undone', ['error' => $e->getMessage()]).($done['note'] !== null ? ' '.$done['note'] : ''),
+                $this->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed_undone', ['error' => $e->getMessage()]).($done['note'] !== null ? ' '.$done['note'] : '').$unrecorded,
                 $done['undone']
             );
         }
@@ -1186,9 +1215,29 @@ class ComposerSteps implements Steps
         }
     }
 
+    protected function settings(): SettingsRepositoryInterface
+    {
+        return resolve(SettingsRepositoryInterface::class);
+    }
+
+    protected function db(): ConnectionInterface
+    {
+        return resolve(ConnectionInterface::class);
+    }
+
+    protected function extensions(): ExtensionManager
+    {
+        return resolve(ExtensionManager::class);
+    }
+
+    protected function http(): Client
+    {
+        return new Client();
+    }
+
     protected function health(): ?SiteHealth
     {
-        return $this->siteUrl === '' ? null : new SiteHealth($this->translator, new Client(), $this->siteUrl);
+        return $this->siteUrl === '' ? null : new SiteHealth($this->translator, $this->http(), $this->siteUrl);
     }
 
     protected function restore(): ?Restore
@@ -1388,11 +1437,11 @@ class ComposerSteps implements Steps
     protected function migrate(): string
     {
         $ledger = new MigrationLedger($this->translator, $this->workDir);
-        $db = resolve(ConnectionInterface::class);
+        $db = $this->db();
 
         $ledger->before($db);
         $this->flarum('migrate', 'migrations run');
-        $added = $ledger->after($db, resolve(ExtensionManager::class), $this->vendorPath);
+        $added = $ledger->after($db, $this->extensions(), $this->vendorPath);
 
         return $added === [] ? $this->translator->trans('ernestdefoe-millwright.api.composer.migrations_none') : $this->translator->trans('ernestdefoe-millwright.api.composer.migrations_run', ['count' => count($added)]);
     }
