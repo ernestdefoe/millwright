@@ -19,6 +19,7 @@ use ErnestDefoe\Millwright\Host\StorageDir;
 use ErnestDefoe\Millwright\Host\Verdict;
 use ErnestDefoe\Millwright\Plan\Change;
 use ErnestDefoe\Millwright\Plan\CoreOverrides;
+use ErnestDefoe\Millwright\Plan\HandOver;
 use ErnestDefoe\Millwright\Plan\LockDiff;
 use ErnestDefoe\Millwright\Plan\LockedPrereleases;
 use ErnestDefoe\Millwright\Prune\Pruner;
@@ -30,6 +31,7 @@ use ErnestDefoe\Millwright\Run\Steps;
 use Flarum\Extension\ExtensionManager;
 use Flarum\Foundation\Config;
 use Flarum\Locale\TranslatorInterface;
+use Flarum\Settings\SettingsRepositoryInterface;
 use GuzzleHttp\Client;
 use Illuminate\Database\ConnectionInterface;
 use RuntimeException;
@@ -666,7 +668,11 @@ class ComposerSteps implements Steps
             Opcache::requestWebReset($this->storagePath);
         }
 
-        $result = $finisher->finishOrPutBack($plan, $this->movesCore($plan) ? fn () => $this->bridgeCore() : null);
+        try {
+            $result = $finisher->finishOrPutBack($plan, $this->beforeReopen($plan));
+        } catch (Reverted $e) {
+            throw new Reverted($e->getMessage().' '.$this->afterPutBack(), $e->undone);
+        }
 
         $notes = [$this->translator->trans('ernestdefoe-millwright.api.composer.swapped', ['count' => count($plan)])];
 
@@ -716,6 +722,69 @@ class ComposerSteps implements Steps
         return is_array($here) && is_array($vendor) && $here['dev'] !== $vendor['dev']
             ? '. '.$this->translator->trans('ernestdefoe-millwright.api.composer.swap_copies')
             : '';
+    }
+
+    /**
+     * What has to happen after the rebuild and before the forum reopens: the
+     * core database bridge, and the hand-over to Flarum's Extension Manager.
+     *
+     * @param list<Change> $plan
+     * @return \Closure():string|null
+     */
+    protected function beforeReopen(array $plan): ?\Closure
+    {
+        $core = $this->movesCore($plan);
+        $handOver = HandOver::applies($plan);
+
+        if (! $core && ! $handOver) {
+            return null;
+        }
+
+        return function () use ($core, $handOver): string {
+            $notes = $core ? [$this->bridgeCore()] : [];
+
+            if ($handOver) {
+                $settings = resolve(SettingsRepositoryInterface::class);
+                $enabled = json_decode((string) $settings->get('extensions_enabled', '[]'), true);
+                $settings->set('extensions_enabled', json_encode(HandOver::enabled(is_array($enabled) ? array_values($enabled) : [])));
+                $notes[] = $this->translator->trans('ernestdefoe-millwright.api.composer.handed_over');
+            }
+
+            return implode('. ', $notes);
+        };
+    }
+
+    /**
+     * Whether the forum answers after an automatic put-back, said in the run's
+     * own message: "put back" is not "as it was" until / and /api answer (the
+     * 2.1.0-beta.3 rehearsal put every file back and still served 500s).
+     */
+    protected function afterPutBack(): string
+    {
+        $this->dropStaleCode();
+
+        if ($this->siteUrl === '') {
+            return $this->translator->trans('ernestdefoe-millwright.api.composer.put_back_unchecked', ['steps' => $this->recoverySteps()]);
+        }
+
+        foreach (['', 'api'] as $path) {
+            $answer = (new SiteHealth($this->translator, new Client(), $this->siteUrl.$path))->check();
+
+            if (! $answer['ok']) {
+                return $this->translator->trans('ernestdefoe-millwright.api.composer.put_back_not_answering', ['url' => $this->siteUrl.$path, 'why' => $answer['why'], 'steps' => $this->recoverySteps()]);
+            }
+        }
+
+        return $this->translator->trans('ernestdefoe-millwright.api.composer.put_back_answering');
+    }
+
+    protected function recoverySteps(): string
+    {
+        $saved = $this->workDir.'/composer.json.before';
+
+        return is_file($saved)
+            ? $this->translator->trans('ernestdefoe-millwright.api.composer.recovery_steps_saved', ['saved' => $saved])
+            : $this->translator->trans('ernestdefoe-millwright.api.composer.recovery_steps');
     }
 
     protected function registrar(): Registrar
