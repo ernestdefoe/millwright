@@ -282,6 +282,18 @@ ernestdefoe-millwright:
         Flarum is now {version}, and Flarum's Extension Manager has replaced Millwright. Your forum is working.
         From now on, extensions are installed and updated from the Extension Manager's page.
       open_extension_manager: Open the Extension Manager
+      # After an automatic put-back: the outcome first, plainly (Ernest, 2026-12-06: real people updating).
+      put_back:
+        title: "Nothing was changed: the update was undone."
+        answers: >-
+          It could not finish, so everything it changed was put back, and your forum is working as before.
+          Millwright is still in charge of updates. The details below say what went wrong, for when you ask for help.
+        down: >-
+          It could not finish and everything was put back, but the forum did not answer afterwards.
+          Follow the steps at the end of the details below, then reload this page.
+        unchecked: >-
+          It could not finish, so everything it changed was put back. Open your forum to check it works;
+          the details below say what went wrong, for when you ask for help.
       reload_page_why: This page still has the previous versions' code and version numbers until it reloads.
       # Each of these says what IS happening, not just that something is wrong.
       # A message that only signals trouble is how somebody ends up refreshing a

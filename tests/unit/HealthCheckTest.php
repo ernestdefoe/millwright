@@ -57,6 +57,20 @@ class HealthCheckTest extends TestCase
         $this->assertFileDoesNotExist($this->dir.'/work/health.after.tries');
     }
 
+    /**
+     * The put-back's own check of the site is recorded beside the run, so the page can lead with one plain
+     * sentence (rehearse21, 2026-12-06: the outcome was the last line of Composer's and Flarum's error).
+     */
+    public function test_the_put_back_records_whether_the_forum_answered(): void
+    {
+        @mkdir($this->dir.'/work', 0775, true);
+        $this->site([new Response(200, [], 'ok'), new Response(200, [], '{}')])->afterPutBack();
+        $this->assertSame(['site' => 'answers'], json_decode((string) file_get_contents($this->dir.'/work/put-back.json'), true));
+
+        $this->site([new Response(500, [], 'no')])->afterPutBack();
+        $this->assertSame(['site' => 'down'], json_decode((string) file_get_contents($this->dir.'/work/put-back.json'), true));
+    }
+
     /** @param list<Response> $answers */
     private function site(array $answers): SiteCheck
     {

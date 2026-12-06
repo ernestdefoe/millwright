@@ -673,6 +673,18 @@ a.Millwright-name {
 .Millwright-error { padding: 16px @mw-pad 0; }
 // After a hand-over: the Extension Manager has taken over (Ernest, dev, 2026-12-06).
 .Millwright-runHandedOver { margin: 0; padding: 0 @mw-pad; color: var(--text-color); }
+// The outcome of an automatic put-back, above the technical error.
+.Millwright-putBack {
+  margin: 14px @mw-pad 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--alert-success-bg, #2e7d32);
+  background: var(--control-bg);
+  color: var(--text-color);
+  font-size: 14px;
+
+  &.is-down, &.is-unchecked { border-left-color: var(--alert-error-bg, #d83e3e); }
+  b { color: var(--text-color); }
+}
 .Millwright-errorWhere { font-weight: 700; margin-bottom: 8px; font-size: 13px; }
 
 .Millwright-errorText {

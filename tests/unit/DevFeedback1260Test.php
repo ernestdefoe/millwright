@@ -56,6 +56,16 @@ class DevFeedback1260Test extends TestCase
         $this->assertNull($store->present(Run::start('r1', 1000))['changed']);
     }
 
+    /** A rolled-back run carries what its put-back found, so the page can say it plainly. */
+    public function test_a_put_back_run_says_whether_the_forum_answered(): void
+    {
+        $store = new RunStore(EnglishTranslator::make(), $this->dir);
+        StateFile::write($this->dir.'/r1/put-back.json', ['site' => 'answers']);
+
+        $this->assertSame('answers', $store->present(Run::start('r1', 1000)->rolledBack(1001, 'undone'))['putBack']);
+        $this->assertSame('', $store->present(Run::start('r1', 1000))['putBack'], 'Only a rolled-back run.');
+    }
+
     /**
      * Flarum's main button offers the newest STABLE release, still held to the forum's rules (the 1.25.7 fix:
      * never a version the install would refuse). The newest beta or RC is kept apart as corePrerelease, for its

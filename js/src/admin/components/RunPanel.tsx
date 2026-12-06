@@ -216,6 +216,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
         {!ended ? this.phases(run) : null}
         {!ended ? this.bar(run) : null}
 
+        {rolled ? this.putBackSummary(run) : null}
         {this.reason(run, failed, rolled)}
         {this.notices(ended)}
         {this.actions(run, done, rolled, failed)}
@@ -253,6 +254,26 @@ export default class RunPanel extends Component<RunPanelAttrs> {
   }
 
   /** Where it stopped and why: on a failure, and on a run that undid itself. */
+  /**
+   * After an automatic put-back, one plain sentence first: what happened and what to do. The error below it
+   * is Composer's and Flarum's own words, for whoever helps, and the outcome used to be its last line.
+   */
+  putBackSummary(run: Run) {
+    const site = run.putBack;
+    if (site !== 'answers' && site !== 'down' && site !== 'unchecked') return null;
+
+    return (
+      <div className={'Millwright-putBack is-' + site}>
+        <b>{app.translator.trans('ernestdefoe-millwright.admin.run.put_back.title')}</b>{' '}
+        {site === 'answers'
+          ? app.translator.trans('ernestdefoe-millwright.admin.run.put_back.answers')
+          : site === 'down'
+            ? app.translator.trans('ernestdefoe-millwright.admin.run.put_back.down')
+            : app.translator.trans('ernestdefoe-millwright.admin.run.put_back.unchecked')}
+      </div>
+    );
+  }
+
   reason(run: Run, failed: boolean, rolled: boolean) {
     if (failed) {
       return (

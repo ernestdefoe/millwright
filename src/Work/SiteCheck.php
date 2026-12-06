@@ -255,18 +255,30 @@ class SiteCheck
         $this->dropStaleCode();
 
         if ($this->run->siteUrl === '') {
-            return $t->trans('ernestdefoe-millwright.api.composer.put_back_unchecked', ['steps' => $this->recoverySteps()]);
+            return $this->recordPutBack('unchecked', $t->trans('ernestdefoe-millwright.api.composer.put_back_unchecked', ['steps' => $this->recoverySteps()]));
         }
 
         foreach (['', 'api'] as $path) {
             $answer = (new SiteHealth($t, $this->http, $this->run->siteUrl.$path))->check();
 
             if (! $answer['ok']) {
-                return $t->trans('ernestdefoe-millwright.api.composer.put_back_not_answering', ['url' => $this->run->siteUrl.$path, 'why' => $answer['why'], 'steps' => $this->recoverySteps()]);
+                return $this->recordPutBack('down', $t->trans('ernestdefoe-millwright.api.composer.put_back_not_answering', ['url' => $this->run->siteUrl.$path, 'why' => $answer['why'], 'steps' => $this->recoverySteps()]));
             }
         }
 
-        return $t->trans('ernestdefoe-millwright.api.composer.put_back_answering');
+        return $this->recordPutBack('answers', $t->trans('ernestdefoe-millwright.api.composer.put_back_answering'));
+    }
+
+    /**
+     * Recorded beside the run, so the page can say in one plain sentence what
+     * the put-back left (RunStore::present): the error itself is Composer's and
+     * Flarum's own words, and this sentence used to sit at its very end.
+     */
+    protected function recordPutBack(string $site, string $message): string
+    {
+        StateFile::write($this->run->workDir.'/put-back.json', ['site' => $site]);
+
+        return $message;
     }
 
     protected function recoverySteps(): string

@@ -25,6 +25,8 @@ export interface Run extends RunLike {
   changed?: number | null;
   /** The Flarum version a hand-over to the Extension Manager moves to, '' or absent otherwise. */
   handOver?: string;
+  /** After an automatic put-back, whether the forum answered then. */
+  putBack?: 'answers' | 'down' | 'unchecked' | '';
 }
 
 export interface UpdateHint {

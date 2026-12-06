@@ -206,6 +206,8 @@ class RunStore
             'mode' => (string) ($manifest['mode'] ?? 'update'),
             // The version a hand-over to the Extension Manager moves to: the page stops at the swap that removes Millwright.
             'handOver' => (string) ($manifest['handOver'] ?? ''),
+            // After an automatic put-back: whether the forum answered then (answers, down, unchecked), '' otherwise.
+            'putBack' => $run->state === Run::ROLLBACK ? (string) (StateFile::read(rtrim($this->dir, '/').'/'.$run->id.'/put-back.json')['site'] ?? '') : '',
             // The database changes undoing would reverse; see MigrationLedger.
             'migrations' => array_values(array_map(fn ($m) => (string) ($m['migration'] ?? ''), (array) $migrations)),
         ];
