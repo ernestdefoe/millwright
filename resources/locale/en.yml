@@ -192,7 +192,7 @@ ernestdefoe-millwright:
         row_blocked: "no release for this Flarum — asks for {requires}"
         row_updating: "will update to {version}"
         row_unknown: could not be checked
-        row_conflict: "Flarum {version} refuses this version ({conflict})"
+        row_conflict: "Flarum {version} refuses this version ({conflict}), so a newer release comes along"
         hand_over: >-
           From Flarum {version}, Flarum's own Extension Manager takes over from Millwright. This update installs it,
           enables it in Millwright's place and removes Millwright, and the Extension Manager finishes the update.

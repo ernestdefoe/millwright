@@ -211,13 +211,18 @@ export default class CorePanel extends Component<CoreAttrs> {
             <span className="Millwright-coreState">
               {r.state === 'blocked'
                 ? app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_blocked', { requires: r.requires || '?' })
-                : r.state === 'needs-update'
-                  ? app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_updating', { version: r.to || '?' })
-                  : r.conflict
-                    ? app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_conflict', {
-                        version: this.preflight?.target,
-                        conflict: r.conflict,
-                      })
+                : /*
+                   * Before "will update to": the compat verdict names the newest STABLE release that
+                   * supports the new core, which can be the very version that core refuses (fof/pwa
+                   * 2.0.1 on 2.1.0-beta.3). The resolve picks the release.
+                   */
+                  r.conflict
+                  ? app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_conflict', {
+                      version: this.preflight?.target,
+                      conflict: r.conflict,
+                    })
+                  : r.state === 'needs-update'
+                    ? app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_updating', { version: r.to || '?' })
                     : app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_unknown')}
             </span>
           </li>
