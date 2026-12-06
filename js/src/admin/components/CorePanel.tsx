@@ -145,7 +145,7 @@ export default class CorePanel extends Component<CoreAttrs> {
       <div className="Millwright-corePrerelease">
         <div>
           <b>{app.translator.trans('ernestdefoe-millwright.admin.updater.core.prerelease.title')}</b>{' '}
-          {app.translator.trans('ernestdefoe-millwright.admin.updater.core.prerelease.help', { version: pre.to })}
+          {app.translator.trans('ernestdefoe-millwright.admin.updater.core.prerelease.help')}
         </div>
         <Button className="Button" disabled={this.attrs.starting || this.blockedFor(pre.to)} onclick={() => this.choose(pre.to, true)}>
           {app.translator.trans('ernestdefoe-millwright.admin.updater.core.prerelease.button', { version: pre.to, stability })}

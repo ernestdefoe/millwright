@@ -206,8 +206,8 @@ ernestdefoe-millwright:
         prerelease:
           title: Pre-release.
           help: >-
-            Flarum {version} is out for testing. Pre-releases can still change before the stable
-            release and can break a live forum; try one on a copy first.
+            Pre-releases can still change before the stable release and can break a live forum;
+            try one on a copy first.
           button: "Try Flarum {version} ({stability}, for testing)"
           confirm: >-
             Install Flarum {version}? It is a pre-release, for testing: it can break a live forum, and the
