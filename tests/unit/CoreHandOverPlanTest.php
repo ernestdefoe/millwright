@@ -120,8 +120,8 @@ class CoreHandOverPlanTest extends TestCase
             'updates' => ['flarum/core' => ['from' => 'v2.0.2', 'to' => 'v2.1.0', 'conflict' => ['fof/pwa' => '<2.1.0']]],
         ]));
 
-        $this->assertSame([['flarum/core', 'fof/pwa', HandOver::EXTENSION_MANAGER, HandOver::MILLWRIGHT], 'v2.1.0'], $this->coreUpdate(['flarum/core'], ['handOver' => true]));
-        $this->assertSame([['flarum/core', 'fof/pwa'], ''], $this->coreUpdate(['flarum/core'], []));
+        $this->assertSame([['flarum/core', 'fof/pwa', HandOver::EXTENSION_MANAGER, HandOver::MILLWRIGHT], 'v2.1.0', null], $this->coreUpdate(['flarum/core'], ['handOver' => true]));
+        $this->assertSame([['flarum/core', 'fof/pwa'], '', null], $this->coreUpdate(['flarum/core'], []));
     }
 
     /** @return array<string,mixed> composer.json as the plan step leaves it */

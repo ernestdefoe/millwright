@@ -172,8 +172,8 @@ export interface Preflight {
 export interface CorePayload {
   current: string;
   newest: { from: string; to: string } | null;
-  /** A newer Flarum pre-release not offered because the forum prefers stable releases. */
-  held?: string | null;
+  /** The newest Flarum beta or RC, offered beside the stable release as its own button. */
+  prerelease?: { from: string; to: string } | null;
   preflight: Preflight | null;
 }
 

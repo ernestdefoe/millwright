@@ -7,7 +7,6 @@ use ErnestDefoe\Millwright\Host\Capability;
 use ErnestDefoe\Millwright\Host\PhpBinary;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Host\Web;
-use ErnestDefoe\Millwright\Plan\Nightly;
 use ErnestDefoe\Millwright\Plan\PackageName;
 use ErnestDefoe\Millwright\Plan\Repin;
 use ErnestDefoe\Millwright\Run\Run;
@@ -102,7 +101,6 @@ class UpdateCommand extends AbstractCommand
                 InputOption::VALUE_NONE,
                 'Allow installed pre-releases that the minimum stability no longer allows, by adding a stability flag to their requirements (for example ^2.0@beta). Without it, such a forum is refused, because Composer will not update anything while they are installed.'
             )
-            ->addOption('nightly', null, InputOption::VALUE_NONE, 'Move Flarum and its bundled extensions to the nightly build ({major}.x-dev). Undo returns them to the release they were on.')
             ->addOption('resume', null, InputOption::VALUE_NONE, 'Drive the run already in progress instead of starting a new one.')
             ->addOption('timeout', null, InputOption::VALUE_REQUIRED, 'Stop waiting after this many seconds.', '3600');
     }
@@ -111,10 +109,6 @@ class UpdateCommand extends AbstractCommand
     {
         if ($this->input->getOption('resume')) {
             return $this->resume();
-        }
-
-        if ($this->input->getOption('nightly')) {
-            return $this->nightly();
         }
 
         $named = $this->packagesNamed();
@@ -515,30 +509,6 @@ class UpdateCommand extends AbstractCommand
 
         return implode(', ', $missing).' is not installed, so there is nothing to update. '
             .'Install it from the Millwright screen first. Nothing was started.';
-    }
-
-    /** See Plan\Nightly: the server works out what moves, and to which branch. */
-    protected function nightly(): int
-    {
-        $existing = $this->runs->latest();
-
-        if ($existing !== null && ! $existing->isFinished()) {
-            $this->error('An update is already in progress. Drive it with --resume, or abandon it on the Millwright screen. Nothing was started.');
-
-            return 1;
-        }
-
-        $targets = (new Nightly($this->paths->base.'/composer.json', $this->paths->base.'/composer.lock', $this->web))->targets();
-
-        if ($targets === []) {
-            $this->error('There is no nightly build to move to: Packagist has no development branch for this Flarum, or could not be reached. Nothing was started.');
-
-            return 1;
-        }
-
-        $this->info('Moving '.count($targets).' Flarum package(s) to '.reset($targets).': '.implode(', ', array_keys($targets)));
-
-        return $this->begin(array_keys($targets), fn () => $targets);
     }
 
     /**

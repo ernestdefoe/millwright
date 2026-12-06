@@ -60,7 +60,7 @@ class CoreController implements RequestHandlerInterface
             return new JsonResponse([
                 'current' => $current,
                 'newest' => $newest = $this->newestCore(),
-                'held' => $this->heldCore($current, $newest),
+                'prerelease' => $this->prerelease($current, $newest),
                 'preflight' => null,
             ]);
         }
@@ -75,7 +75,15 @@ class CoreController implements RequestHandlerInterface
          * Doing it here took 28 seconds against this dev forum's 58 extensions.
          */
         $newest = $this->newestCore();
-        $conflict = ltrim((string) ($newest['to'] ?? ''), 'vV') === ltrim($target, 'vV') ? (array) ($newest['conflict'] ?? []) : [];
+        $conflict = [];
+
+        // What the target refuses, from whichever of the two offers it is.
+        foreach ([$newest, $this->prerelease($current, $newest)] as $offer) {
+            if (ltrim((string) ($offer['to'] ?? ''), 'vV') === ltrim($target, 'vV')) {
+                $conflict = (array) ($offer['conflict'] ?? []);
+            }
+        }
+
         $preflight = (new CoreUpgrade())->preflight($packages, $target, $conflict);
 
         // From 2.1, Flarum's Extension Manager takes over from Millwright, in this same update (see Plan\HandOver).
@@ -115,24 +123,23 @@ class CoreController implements RequestHandlerInterface
     }
 
     /**
-     * A newer Flarum pre-release the forum is not offered because it prefers
-     * stable releases (UpdateCheck::heldBack), while it is still newer than
-     * what runs here and than the update on offer.
+     * The newest Flarum beta or RC the check found (UpdateCheck, Plan\CorePrerelease), offered beside
+     * the stable release as its own button, while it is newer than what runs here and than that release.
+     *
+     * @param array<string,mixed>|null $newest
+     * @return array<string,mixed>|null
      */
-    protected function heldCore(string $current, ?array $newest): ?string
+    protected function prerelease(string $current, ?array $newest): ?array
     {
-        $held = $this->updates->cached()['coreHeld'] ?? null;
-
-        if (! is_string($held)) {
-            return null;
-        }
+        $offer = $this->updates->cached()['corePrerelease'] ?? null;
+        $to = is_array($offer) ? ltrim((string) ($offer['to'] ?? ''), 'vV') : '';
 
         foreach ([$current, (string) ($newest['to'] ?? '')] as $above) {
-            if ($above !== '' && version_compare(ltrim($held, 'vV'), ltrim($above, 'vV'), '<=')) {
+            if ($to === '' || ($above !== '' && version_compare($to, ltrim($above, 'vV'), '<='))) {
                 return null;
             }
         }
 
-        return $held;
+        return ['from' => $current] + $offer;
     }
 }

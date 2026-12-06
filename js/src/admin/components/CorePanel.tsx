@@ -18,8 +18,14 @@ interface CoreAttrs extends ComponentAttrs {
    * `oninit`, `oncreate`, `onbeforeupdate`, `onupdate`, `onbeforeremove` and
    * `onremove` are all spoken for; a callback attr must avoid the whole set.
    */
-  onbegin: (packages: string[], handOver: boolean) => void;
-  onnightly: () => void;
+  onbegin: (packages: string[], handOver: boolean, prerelease: boolean) => void;
+}
+
+type Offer = { from: string; to: string };
+
+/** "beta" or "release candidate", for the pre-release button. */
+export function stabilityOf(version: string): 'beta' | 'rc' {
+  return /rc/i.test(version) ? 'rc' : 'beta';
 }
 
 /** Asked in batches, because each one can cost an outbound call. */
@@ -44,8 +50,13 @@ const BATCH = 12;
 export default class CorePanel extends Component<CoreAttrs> {
   private loading = true;
   private current: string | null = null;
-  private newest: { from: string; to: string } | null = null;
-  private held: string | null = null;
+  private newest: Offer | null = null;
+  /** The newest beta or RC, offered beside the stable release (it replaced the nightly build). */
+  private prerelease: Offer | null = null;
+  /** The target the pre-flight is for: the stable release, or the pre-release once that is chosen. */
+  private selected: string | null = null;
+  /** A button pressed before its pre-flight had finished; it asks as soon as it has. */
+  private wanted: { target: string; prerelease: boolean } | null = null;
   private preflight: Preflight | null = null;
   private checking = false;
   private failed = false;
@@ -78,10 +89,10 @@ export default class CorePanel extends Component<CoreAttrs> {
    * panel. Nothing here is keyed now, which is the durable half of the
    * fix.
    *
-   * The nightly build: Flarum and its bundled extensions moved to the
-   * development branch together, for testing what the next release
-   * will be. The server works out which packages and which branch;
-   * undo returns the forum to the release it was on.
+   * Two choices when both exist: the newest stable release as the main
+   * button, and the newest beta or RC in its own row below, where the
+   * nightly build used to be (Ernest, 2026-12-06). The pre-flight shows
+   * for whichever is chosen; the stable one first.
    */
   view() {
     if (this.loading) return <div className="Millwright-core">{app.translator.trans('ernestdefoe-millwright.admin.updater.core.loading')}</div>;
@@ -96,7 +107,11 @@ export default class CorePanel extends Component<CoreAttrs> {
             </div>
           </div>
           {this.newest ? (
-            <Button className="Button Button--primary" disabled={this.attrs.starting || this.blocked() > 0} onclick={() => this.begin()}>
+            <Button
+              className="Button Button--primary"
+              disabled={this.attrs.starting || this.blockedFor(this.newest.to)}
+              onclick={() => this.choose(this.newest!.to, false)}
+            >
               {app.translator.trans('ernestdefoe-millwright.admin.updater.core.update_to', { version: this.newest.to })}
             </Button>
           ) : null}
@@ -108,37 +123,62 @@ export default class CorePanel extends Component<CoreAttrs> {
           </Alert>
         ) : null}
 
-        {/* "No newer Flarum" is not true when a held-back pre-release is named below. */}
+        {/* "No newer Flarum" is only true when there is no newer stable release AND no newer beta or RC. */}
         {!this.newest ? (
-          this.held ? null : <div className="Millwright-coreNote">{app.translator.trans('ernestdefoe-millwright.admin.updater.core.current')}</div>
-        ) : (
-          [this.summary(), this.rows()].filter(Boolean)
-        )}
-
-        {this.held ? (
-          <div className="Millwright-coreNote">{app.translator.trans('ernestdefoe-millwright.admin.updater.core.held', { version: this.held })}</div>
-        ) : null}
-
-        <div className="Millwright-coreNightly">
-          <div>
-            <b>{app.translator.trans('ernestdefoe-millwright.admin.updater.core.nightly.title')}</b>{' '}
-            {app.translator.trans('ernestdefoe-millwright.admin.updater.core.nightly.help')}
+          <div className="Millwright-coreNote">
+            {this.prerelease
+              ? app.translator.trans('ernestdefoe-millwright.admin.updater.core.current_prerelease', { version: this.prerelease.to })
+              : app.translator.trans('ernestdefoe-millwright.admin.updater.core.current')}
           </div>
-          <Button className="Button" disabled={this.attrs.starting} onclick={() => this.confirmNightly()}>
-            {app.translator.trans('ernestdefoe-millwright.admin.updater.core.nightly.button')}
-          </Button>
-        </div>
+        ) : null}
+        {[this.summary(), this.rows()].filter(Boolean)}
+
+        {this.prerelease ? this.prereleaseRow(this.prerelease) : null}
       </div>
     );
   }
 
-  confirmNightly() {
-    confirmAction({
-      title: app.translator.trans('ernestdefoe-millwright.admin.updater.core.nightly.button'),
-      message: app.translator.trans('ernestdefoe-millwright.admin.updater.core.nightly.confirm'),
-      confirmText: app.translator.trans('ernestdefoe-millwright.admin.updater.core.nightly.button'),
-      onconfirm: () => this.attrs.onnightly(),
-    });
+  prereleaseRow(pre: Offer) {
+    const stability = app.translator.trans('ernestdefoe-millwright.admin.updater.core.prerelease.stability_' + stabilityOf(pre.to));
+
+    return (
+      <div className="Millwright-corePrerelease">
+        <div>
+          <b>{app.translator.trans('ernestdefoe-millwright.admin.updater.core.prerelease.title')}</b>{' '}
+          {app.translator.trans('ernestdefoe-millwright.admin.updater.core.prerelease.help', { version: pre.to })}
+        </div>
+        <Button className="Button" disabled={this.attrs.starting || this.blockedFor(pre.to)} onclick={() => this.choose(pre.to, true)}>
+          {app.translator.trans('ernestdefoe-millwright.admin.updater.core.prerelease.button', { version: pre.to, stability })}
+        </Button>
+      </div>
+    );
+  }
+
+  /**
+   * A button asks once the pre-flight for ITS version has answered: what comes along, the hand-over and what
+   * is blocked all depend on the target. Pressing the other button first moves the pre-flight to it.
+   */
+  choose(target: string, prerelease: boolean) {
+    const p = this.preflight;
+
+    if (p && p.target === target && !(p.pending || []).length) {
+      this.wanted = null;
+      if (!this.blockedFor(target)) this.begin(prerelease);
+      return;
+    }
+
+    this.wanted = { target, prerelease };
+    if (this.selected !== target) {
+      this.selected = target;
+      this.preflight = null;
+      this.runPreflight(target);
+    }
+  }
+
+  /** Called whenever a pre-flight finishes resolving: a button pressed while it ran asks now. */
+  settled() {
+    const w = this.wanted;
+    if (w && this.preflight?.target === w.target && !(this.preflight.pending || []).length) this.choose(w.target, w.prerelease);
   }
 
   /**
@@ -237,21 +277,42 @@ export default class CorePanel extends Component<CoreAttrs> {
     );
   }
 
-  /** A hand-over removes Millwright itself, so it is confirmed first; any other core update starts at once, as before. */
-  begin() {
+  /**
+   * A hand-over removes Millwright itself and a pre-release can break a live forum, so both are confirmed
+   * first; any other core update starts at once, as before.
+   */
+  begin(prerelease: boolean) {
     const p = this.preflight;
+    if (!p) return;
 
-    if (!p?.handOver) {
-      this.attrs.onbegin(this.packagesToUpdate(), false);
+    const handOver = !!p.handOver;
+
+    if (!handOver && !prerelease) {
+      this.attrs.onbegin(this.packagesToUpdate(), false, false);
       return;
     }
 
+    const label = prerelease
+      ? app.translator.trans('ernestdefoe-millwright.admin.updater.core.prerelease.button', {
+          version: p.target,
+          stability: app.translator.trans('ernestdefoe-millwright.admin.updater.core.prerelease.stability_' + stabilityOf(p.target)),
+        })
+      : app.translator.trans('ernestdefoe-millwright.admin.updater.core.update_to', { version: p.target });
+
     confirmAction({
-      title: app.translator.trans('ernestdefoe-millwright.admin.updater.core.update_to', { version: p.target }),
-      message: app.translator.trans('ernestdefoe-millwright.admin.updater.core.hand_over_confirm', { version: p.target }),
-      confirmText: app.translator.trans('ernestdefoe-millwright.admin.updater.core.update_to', { version: p.target }),
-      onconfirm: () => this.attrs.onbegin(this.packagesToUpdate(), true),
+      title: label,
+      message: [
+        prerelease ? <p>{app.translator.trans('ernestdefoe-millwright.admin.updater.core.prerelease.confirm', { version: p.target })}</p> : null,
+        handOver ? <p>{app.translator.trans('ernestdefoe-millwright.admin.updater.core.hand_over_confirm', { version: p.target })}</p> : null,
+      ].filter(Boolean),
+      confirmText: label,
+      onconfirm: () => this.attrs.onbegin(this.packagesToUpdate(), handOver, prerelease),
     });
+  }
+
+  /** Blocked extensions, for the version the pre-flight is about. */
+  blockedFor(target: string): boolean {
+    return this.preflight?.target === target && this.blocked() > 0;
   }
 
   blocked(): number {
@@ -277,14 +338,16 @@ export default class CorePanel extends Component<CoreAttrs> {
         this.failed = false;
         this.current = data.current;
         this.newest = data.newest || null;
-        this.held = data.held || null;
+        this.prerelease = data.prerelease || null;
+        // The stable release first; the pre-release when it is the only choice.
+        this.selected = this.newest?.to || this.prerelease?.to || null;
         // A pre-flight belongs to the version it was run against.
-        if (!this.newest || this.newest.to !== this.preflight?.target) this.preflight = null;
+        if (this.selected !== this.preflight?.target) this.preflight = null;
         this.loading = false;
         m.redraw();
 
         // Only worth a pre-flight when there is something to fly to.
-        if (this.newest) this.runPreflight(this.newest.to);
+        if (this.selected) this.runPreflight(this.selected);
       })
       .catch(() => {
         this.loading = false;
@@ -300,11 +363,14 @@ export default class CorePanel extends Component<CoreAttrs> {
         url: apiUrl() + '/millwright/core?target=' + encodeURIComponent(target),
       })
       .then((data) => {
+        // A late answer for a version no longer chosen is dropped.
+        if (target !== this.selected) return;
         this.preflight = data.preflight;
         m.redraw();
 
         const pending: string[] = this.preflight?.pending || [];
         if (pending.length) this.resolve(pending, target);
+        else this.settled();
       })
       .catch(() => {
         this.failed = true;
@@ -314,9 +380,12 @@ export default class CorePanel extends Component<CoreAttrs> {
 
   /** One batch at a time, so no single request can cause a burst of outbound calls. */
   resolve(pending: string[], target: string) {
+    if (target !== this.selected) return;
+
     if (pending.length === 0) {
       this.checking = false;
       m.redraw();
+      this.settled();
       return;
     }
 
@@ -345,6 +414,7 @@ export default class CorePanel extends Component<CoreAttrs> {
         this.checking = false;
         if (this.preflight) this.preflight.pending = [];
         m.redraw();
+        this.settled();
       });
   }
 

@@ -99,6 +99,22 @@ class CoreUpgrade
     }
 
     /**
+     * The flarum/core version in these lock entries, '' when there is none.
+     *
+     * @param list<array<string,mixed>> $lockPackages
+     */
+    public static function installedCore(array $lockPackages): string
+    {
+        foreach ($lockPackages as $package) {
+            if (is_array($package) && ($package['name'] ?? null) === 'flarum/core') {
+                return (string) ($package['version'] ?? '');
+            }
+        }
+
+        return '';
+    }
+
+    /**
      * The installed packages a core's `conflict` refuses, package => the
      * conflicting constraint. Matched on the installed version, as Composer does.
      *

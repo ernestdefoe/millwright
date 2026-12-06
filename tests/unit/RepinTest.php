@@ -248,8 +248,8 @@ class RepinTest extends TestCase
         $source = file_get_contents(dirname(__DIR__, 2).'/src/Api/Controller/StartController.php');
 
         $this->assertIsString($source);
-        // Nightly targets come from Plan\Nightly; every other run still asks repinFor().
-        $this->assertMatchesRegularExpression('/fn \(\) => \$nightly \?\? \$this->repinFor\(/', (string) $source);
+        // A Flarum pre-release's requirements come from Plan\CorePrerelease; every other run still asks repinFor().
+        $this->assertMatchesRegularExpression('/fn \(\) => \$requirements \?\? \$this->repinFor\(/', (string) $source);
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

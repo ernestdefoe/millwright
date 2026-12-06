@@ -168,10 +168,8 @@ ernestdefoe-millwright:
         loading: Checking Flarum…
         running: "This forum runs Flarum {version}."
         current: No newer Flarum has been published since the last check.
-        # prefer-stable keeps pre-releases off the button; say so instead of looking broken (Ernest, dev, 2026-12-06).
-        held: >-
-          Flarum {version} is out. This forum takes stable releases only (prefer-stable in composer.json),
-          so it will be offered when that version's stable release is out.
+        # Not "no newer Flarum" while a beta or RC is out (Ernest, dev, 2026-12-06).
+        current_prerelease: "No newer stable Flarum. Flarum {version} is out for testing."
         update_to: "Update Flarum to {version}"
         failed: >-
           Millwright could not work out what upgrading Flarum would involve. Nothing
@@ -204,16 +202,19 @@ ernestdefoe-millwright:
         hand_over_confirm: >-
           Update Flarum to {version}, and hand over from Millwright to Flarum's Extension Manager? Millwright is
           removed by this update, and from then on extensions are managed from the Extension Manager's page.
-        nightly:
-          title: Nightly build.
+        # In place of the nightly build (Ernest, 2026-12-06): the newest beta or RC, as its own choice.
+        prerelease:
+          title: Pre-release.
           help: >-
-            For testing what the next release will be: Flarum and its bundled
-            extensions move to the development branch together. Not for a live forum.
-          button: Try the nightly build
+            Flarum {version} is out for testing. Pre-releases can still change before the stable
+            release and can break a live forum; try one on a copy first.
+          button: "Try Flarum {version} ({stability}, for testing)"
           confirm: >-
-            Move Flarum and its bundled extensions to the nightly development build?
-            Its database changes are recorded, and "Undo this update" returns the
-            forum to the release it is on now.
+            Install Flarum {version}? It is a pre-release, for testing: it can break a live forum, and the
+            extensions that come along may move to pre-releases too. This forum's composer.json is changed to
+            allow them, and "Undo this update" puts it and the old Flarum back.
+          stability_beta: beta
+          stability_rc: release candidate
 
     release_notes:
       title: "{name}: what's new since {from}"
@@ -853,7 +854,7 @@ ernestdefoe-millwright:
       in_progress_stale: "An update is already in progress, though nothing has moved for {minutes} minutes."
       prereleases_locked: "Your minimum stability (Sources) doesn't allow pre-releases, but these installed extensions are on one: {list}. While they are, Composer won't update or install anything. Continue, and Millwright allows pre-releases for just these extensions in composer.json (for example ^2.0@beta): each one stays on pre-releases until a stable release exists, and everything else keeps your setting. Undo this update puts composer.json back as it was. Or set minimum stability to Beta under Sources instead. Nothing was started."
       prereleases_dependency: "These installed packages are pre-releases, which your minimum stability (Sources) no longer allows: {list}. Some of them are dependencies, not extensions your forum requires itself, so they can't be allowed one by one. Set minimum stability to Beta under Sources (with \"prefer stable\" on, stable releases are still chosen where they exist). Nothing was started."
-      no_nightly: "There is no nightly build to move to: Packagist has no development branch for this Flarum, or could not be reached. Nothing was started."
+      no_prerelease: "There is no newer Flarum pre-release to try since the last check. Nothing was started."
       not_a_package: "That is not a package name: {package}"
       not_direct: "{package} is not something this site requires directly — it was installed because another extension depends on it. Removing that extension will take this one with it."
       not_enough_memory: "This host does not have enough memory for Composer to work out what an update involves. Nothing was started. Ask your host to raise memory_limit to 256 MB and try again."

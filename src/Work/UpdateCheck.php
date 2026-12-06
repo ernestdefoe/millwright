@@ -9,6 +9,7 @@ use ErnestDefoe\Millwright\Config\StabilityRule;
 use ErnestDefoe\Millwright\Discover\Compatibility;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Host\Web;
+use ErnestDefoe\Millwright\Plan\CorePrerelease;
 use Flarum\Locale\TranslatorInterface;
 use RuntimeException;
 
@@ -55,9 +56,9 @@ class UpdateCheck
 
     /**
      * Saved with each check. One saved under older rules (before the installed core, core's
-     * conflicts, or the held-back core beta) counts as stale, so the scheduler replaces it at once.
+     * conflicts, or core's stable/pre-release split) counts as stale, so the scheduler replaces it at once.
      */
-    public const RULES = 4;
+    public const RULES = 5;
 
     /** The forum's stability rules; null until forRoot(), and then nothing is filtered. */
     protected ?StabilityRule $stability = null;
@@ -180,7 +181,7 @@ class UpdateCheck
         $found = [];
         $unknown = [];
         $tracking = [];
-        $held = null;
+        $pre = null;
 
         foreach ($installed as $name => $version) {
             if (self::tracksABranch($version)) {
@@ -195,13 +196,15 @@ class UpdateCheck
                 continue;
             }
 
-            $newest = $this->newestComparable($versions, $version, $name, $installed['flarum/core'] ?? null);
+            // Flarum's own button offers stable releases; a beta or RC is a separate, explicit choice (corePrerelease).
+            $offered = $name === 'flarum/core' ? array_values(array_filter($versions, fn ($v) => StabilityRule::rank($v) === 0 || self::tracksABranch($v))) : $versions;
+            $newest = $this->newestComparable($offered, $version, $name, $installed['flarum/core'] ?? null);
 
             if ($newest !== null && $this->isNewer($newest, $version)) {
                 $found[$name] = $this->offer($name, $version, $newest, $notesFor);
             }
 
-            $held = $name === 'flarum/core' ? $this->stability?->heldBack($versions, (string) ($found[$name]['to'] ?? $version)) : $held;
+            $pre = $name === 'flarum/core' ? CorePrerelease::newest($versions, (string) ($found[$name]['to'] ?? $version)) : $pre;
         }
 
         $result = [
@@ -210,7 +213,7 @@ class UpdateCheck
             'updates' => $found,
             'uncheckable' => $unknown,
             'tracking' => $tracking,
-        ] + ($held !== null ? ['coreHeld' => $held] : []);
+        ] + ($pre !== null ? ['corePrerelease' => $this->offer('flarum/core', (string) $installed['flarum/core'], $pre, $notesFor)] : []);
 
         if (! StateFile::write($this->cachePath, $result)) {
             $result['unsaved'] = true;
@@ -220,12 +223,8 @@ class UpdateCheck
     }
 
     /**
-     * One update as the check saves it. Its core requirement is kept so a saved
-     * check can be held against the core installed when it is read. Its
-     * release notes answer "what does this update give me?" (ClaudiusH,
-     * 2026-10-09): a link to the release, never a guess, absent when the
-     * package is not on GitHub. For Flarum itself, the packages the new
-     * version refuses (`conflict`), which "Update Flarum" moves with it.
+     * One update as the check saves it: its core requirement (held against the installed core when read),
+     * its release notes link if on GitHub (ClaudiusH, 2026-10-09), and for Flarum the packages it refuses.
      *
      * @param callable(string):array<string,string>|null $notesFor
      * @return array<string,string|array<string,string>>

@@ -1755,7 +1755,8 @@ a.Millwright-name {
 .Millwright-historyVersions { color: var(--muted-color); white-space: nowrap; }
 .Millwright-historyNote { margin-top: 6px; color: var(--muted-color); font-size: 12px; }
 
-.Millwright-coreNightly {
+// The newest beta or RC, where the nightly build used to be (Ernest, 2026-12-06).
+.Millwright-corePrerelease {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1769,6 +1770,8 @@ a.Millwright-name {
   font-size: 13px;
 
   b { color: var(--text-color); }
+  > div { flex: 1 1 18em; min-width: 0; }
+  .Button { max-width: 100%; white-space: normal; }
 }
 
 // ── release notes modal ──────────────────────────────────────────────────────

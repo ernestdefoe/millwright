@@ -7,10 +7,9 @@ use ErnestDefoe\Millwright\Discover\Packagist;
 use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Host\Capability;
 use ErnestDefoe\Millwright\Host\StateFile;
-use ErnestDefoe\Millwright\Host\Web;
+use ErnestDefoe\Millwright\Plan\CorePrerelease;
 use ErnestDefoe\Millwright\Plan\CoreUpgrade;
 use ErnestDefoe\Millwright\Plan\HandOver;
-use ErnestDefoe\Millwright\Plan\Nightly;
 use ErnestDefoe\Millwright\Plan\PackageName;
 use ErnestDefoe\Millwright\Plan\Repin;
 use ErnestDefoe\Millwright\Run\Drivers;
@@ -48,7 +47,6 @@ class StartController implements RequestHandlerInterface
         protected ExtensionManager $extensions,
         protected Application $app,
         protected Packagist $packagist,
-        protected Web $web,
         protected Capability $capability,
         protected Repin $repin,
         protected UpdateCheck $updates,
@@ -133,21 +131,6 @@ class StartController implements RequestHandlerInterface
         $body = (array) $request->getParsedBody();
         $packages = array_values(array_filter((array) Arr::get($body, 'packages', [])));
 
-        /*
-         * The nightly build: the server, not the browser, decides what moves
-         * and to which branch. See Plan\Nightly.
-         */
-        $nightly = filter_var(Arr::get($body, 'nightly', false), FILTER_VALIDATE_BOOL)
-            ? (new Nightly($this->paths->base.'/composer.json', $this->paths->base.'/composer.lock', $this->web))->targets()
-            : null;
-
-        if ($nightly === []) {
-            throw new RefusedException($this->translator->trans('ernestdefoe-millwright.api.start.no_nightly'), 'nothing_to_update');
-        }
-
-        if ($nightly !== null) {
-            $packages = array_keys($nightly);
-        }
         $mode = in_array(Arr::get($body, 'mode'), ['install', 'remove'], true)
             ? (string) Arr::get($body, 'mode')
             : 'update';
@@ -155,15 +138,17 @@ class StartController implements RequestHandlerInterface
         $this->refuseWhatCannotRun($packages, $mode);
 
         $handOver = '';
+        $requirements = null;
 
-        if ($nightly === null && $mode === 'update' && in_array('flarum/core', $packages, true)) {
-            [$packages, $handOver] = $this->coreUpdate($packages, $body);
+        if ($mode === 'update' && in_array('flarum/core', $packages, true)) {
+            [$packages, $handOver, $requirements] = $this->coreUpdate($packages, $body);
         }
 
         $run = $this->starter->start(
             $packages,
-            $nightly !== null ? 'update' : $mode,
-            fn () => $nightly ?? $this->repinFor($packages, $body, $mode),
+            $mode,
+            // A Flarum pre-release sets its own requirements (Plan\CorePrerelease); every other run asks repinFor().
+            fn () => $requirements ?? $this->repinFor($packages, $body, $mode),
             filter_var(Arr::get($body, 'allowPrereleases', false), FILTER_VALIDATE_BOOL),
             $handOver
         );
@@ -213,34 +198,48 @@ class StartController implements RequestHandlerInterface
     /**
      * "Update Flarum": what the new core refuses comes along in the same
      * resolve, and from 2.1 the hand-over to Flarum's Extension Manager too,
-     * when the admin said yes to it.
+     * when the admin said yes to it. With `prerelease`, the target is the
+     * newest beta or RC the check found, reached through requirements that
+     * allow it (Plan\CorePrerelease) rather than the forum's stability rules.
      *
-     * As with pins, the browser only asks WHETHER to hand over. The version is
-     * the one this site's own update check offered, and what the new core
-     * refuses is read from that check, never from the request.
+     * As with pins, the browser only asks WHETHER. The version is the one this
+     * site's own update check offered, and what the new core refuses is read
+     * from that check, never from the request.
      *
      * @param list<string> $packages
      * @param array<string,mixed> $body
-     * @return array{0: list<string>, 1: string} the packages, and the hand-over target or ''
+     * @return array{0: list<string>, 1: string, 2: array<string,string>|null} the packages, the hand-over target or '', and a pre-release's requirements
      */
     protected function coreUpdate(array $packages, array $body): array
     {
         $lockPath = $this->paths->base.'/composer.lock';
-        $core = $this->updates->current($lockPath)['updates']['flarum/core'] ?? null;
+        $check = $this->updates->current($lockPath);
+        $prerelease = filter_var(Arr::get($body, 'prerelease', false), FILTER_VALIDATE_BOOL);
+        $core = $prerelease ? ($check['corePrerelease'] ?? null) : ($check['updates']['flarum/core'] ?? null);
         $target = is_array($core) ? (string) ($core['to'] ?? '') : '';
+        $lock = array_values((array) (StateFile::read($lockPath)['packages'] ?? []));
+
+        // A saved pre-release the forum has already reached (or passed) is not a target.
+        if ($prerelease && $target !== '' && version_compare(ltrim($target, 'vV'), ltrim(CoreUpgrade::installedCore($lock), 'vV'), '<=')) {
+            $target = '';
+        }
 
         if ($target === '') {
-            return [$packages, ''];
+            if ($prerelease) {
+                throw new RefusedException($this->translator->trans('ernestdefoe-millwright.api.start.no_prerelease'), 'nothing_to_update');
+            }
+
+            return [$packages, '', null];
         }
 
-        $lock = array_values((array) (StateFile::read($lockPath)['packages'] ?? []));
         $packages = array_values(array_unique(array_merge($packages, array_keys(CoreUpgrade::conflicting($lock, (array) ($core['conflict'] ?? []))))));
+        $handOver = filter_var(Arr::get($body, 'handOver', false), FILTER_VALIDATE_BOOL) && HandOver::due($lock, $target) ? $target : '';
 
-        if (! filter_var(Arr::get($body, 'handOver', false), FILTER_VALIDATE_BOOL) || ! HandOver::due($lock, $target)) {
-            return [$packages, ''];
+        if ($handOver !== '') {
+            $packages = array_values(array_unique(array_merge($packages, [HandOver::EXTENSION_MANAGER, HandOver::MILLWRIGHT])));
         }
 
-        return [array_values(array_unique(array_merge($packages, [HandOver::EXTENSION_MANAGER, HandOver::MILLWRIGHT]))), $target];
+        return [$packages, $handOver, $prerelease ? CorePrerelease::requirements(StateFile::read($this->paths->base.'/composer.json'), $target, $packages) : null];
     }
 
     /**
@@ -254,8 +253,7 @@ class StartController implements RequestHandlerInterface
      * from a client written straight into composer.json — a short walk to a
      * downgrade, or to a package nobody chose.
      *
-     * And only where the constraint is an exact pin. Raising a range would be
-     * rewriting a decision nobody asked to change.
+     * And only where the requirement keeps the update out (Plan\Repin::raise).
      *
      * @param list<string> $packages
      * @param array<string,mixed> $body
