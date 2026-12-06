@@ -26,6 +26,38 @@ class HandOverQueueTest extends TestCase
         (new HandedOverStepJob('r1'))->handle($runner, $this->createMock(RunStore::class), $queue);
     }
 
+    /**
+     * The run starts with a StepJob queued. On a forum whose worker is not running it just waits, and once
+     * the hand-over has removed Millwright any worker that takes it fails (rehearse21, 2026-12-06: one was left).
+     * So before the swap this run's jobs come off the queue, and nothing else does.
+     */
+    public function test_before_a_hand_over_swap_this_runs_queued_jobs_are_taken_off_the_queue(): void
+    {
+        $ours = json_encode(['data' => ['commandName' => StepJob::class, 'command' => serialize(new StepJob('r1'))]]);
+        $other = json_encode(['data' => ['commandName' => StepJob::class, 'command' => serialize(new StepJob('r2'))]]);
+        $mail = json_encode(['data' => ['commandName' => 'Flarum\\Mail\\Job', 'command' => 'r1']]);
+        $list = new MemoryList([$ours, $mail, $ours, $other]);
+        $factory = $this->createMock(\Illuminate\Contracts\Queue\Factory::class);
+        $factory->method('connection')->willReturn(new MemoryRedisQueue($list));
+
+        $removed = (new \ErnestDefoe\Millwright\Run\Drivers(\ErnestDefoe\Millwright\Tests\unit\EnglishTranslator::make(), $factory, new \Psr\Log\NullLogger()))->forgetQueued('r1');
+
+        $this->assertSame(2, $removed);
+        $this->assertSame([$mail, $other], $list->items);
+    }
+
+    /** Wired: the swap of a hand-over plan clears them before any file moves, with the Drivers the container builds. */
+    public function test_the_hand_over_swap_clears_the_queue_before_the_files_move(): void
+    {
+        $steps = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/ComposerSteps.php');
+        $factory = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/ComposerStepsFactory.php');
+        $provider = (string) file_get_contents(dirname(__DIR__, 2).'/src/MillwrightServiceProvider.php');
+
+        $this->assertMatchesRegularExpression('/if \(HandOver::applies\(\$plan\)\) \{\s*\$this->drivers->forgetQueued\(\$run->runId\(\)\);\s*\}[\s\S]*SwapFinisher::preload\(\);[\s\S]*finishOrPutBack/', $steps);
+        $this->assertStringContainsString('$this->drivers', $factory);
+        $this->assertStringContainsString('$container->make(Drivers::class)', $provider);
+    }
+
     public function test_before_the_hand_over_it_carries_on_as_before(): void
     {
         $this->assertFalse((fn () => $this->handedOver())->call(new StepJob('r1')), 'Millwright\'s own files are on disk.');
@@ -37,5 +69,47 @@ class HandedOverStepJob extends StepJob
     protected function handedOver(): bool
     {
         return true;
+    }
+}
+
+/** A Redis list in memory, with the two commands forgetQueued uses. */
+class MemoryList
+{
+    /** @param list<string> $items */
+    public function __construct(public array $items)
+    {
+    }
+
+    public function lrange(string $key, int $from, int $to): array
+    {
+        return $this->items;
+    }
+
+    public function lrem(string $key, int $count, string $value): int
+    {
+        $at = array_search($value, $this->items, true);
+        if ($at === false) {
+            return 0;
+        }
+        array_splice($this->items, (int) $at, 1);
+
+        return 1;
+    }
+}
+
+class MemoryRedisQueue extends \Illuminate\Queue\RedisQueue
+{
+    public function __construct(public MemoryList $list)
+    {
+    }
+
+    public function getConnection()
+    {
+        return $this->list;
+    }
+
+    public function getQueue($queue)
+    {
+        return 'queues:default';
     }
 }

@@ -64,7 +64,7 @@ class NothingMovedTest extends TestCase
             'storage' => $this->dir.'/storage', 'vendor' => $this->dir.'/vendor',
         ]);
 
-        return (new ComposerStepsFactory(EnglishTranslator::make(), $paths, new Config(['url' => 'https://example.test']), Fakes::forum(), new \GuzzleHttp\Client()))
+        return (new ComposerStepsFactory(EnglishTranslator::make(), $paths, new Config(['url' => 'https://example.test']), Fakes::forum(), new \GuzzleHttp\Client(), Fakes::drivers()))
             ->for('r1')->itemsFor('finalise', Run::start('r1', time()));
     }
 }

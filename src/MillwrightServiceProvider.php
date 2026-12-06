@@ -202,7 +202,8 @@ class MillwrightServiceProvider extends AbstractServiceProvider
                 $container->make(Paths::class),
                 $container->make(Config::class),
                 $container->make(Forum::class),
-                $container->make(Client::class)
+                $container->make(Client::class),
+                $container->make(Drivers::class)
             );
         });
 

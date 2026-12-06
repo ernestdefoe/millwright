@@ -11,6 +11,7 @@ use ErnestDefoe\Millwright\Host\Opcache;
 use ErnestDefoe\Millwright\Host\StorageDir;
 use ErnestDefoe\Millwright\Plan\Change;
 use ErnestDefoe\Millwright\Plan\HandOver;
+use ErnestDefoe\Millwright\Run\Drivers;
 use ErnestDefoe\Millwright\Run\Reverted;
 use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Run\Steps;
@@ -48,16 +49,17 @@ class ComposerSteps implements Steps
         protected Applier $applier,
         protected SiteCheck $site,
         protected Finaliser $finaliser,
+        protected Drivers $drivers,
     ) {
     }
 
     /** One run's steps, with its phases wired to each other. */
-    public static function for(RunContext $run, Fetcher $fetcher, Applier $applier, ClientInterface $http): self
+    public static function for(RunContext $run, Fetcher $fetcher, Applier $applier, ClientInterface $http, Drivers $drivers): self
     {
         $planner = new Planner($run);
         $site = new SiteCheck($run, $http);
 
-        return new self($run, $planner, $fetcher, $applier, $site, new Finaliser($run, $planner, $site, $http));
+        return new self($run, $planner, $fetcher, $applier, $site, new Finaliser($run, $planner, $site, $http), $drivers);
     }
 
     public function itemsFor(string $phase, Run $run): array
@@ -143,6 +145,11 @@ class ComposerSteps implements Steps
         }
 
         $this->planner->editRequirements();
+
+        // A hand-over removes Millwright: no StepJob of ours may be left waiting for a worker started after it.
+        if (HandOver::applies($plan)) {
+            $this->drivers->forgetQueued($run->runId());
+        }
 
         // Registration runs in this process after the swap: load our own classes
         // first, so a run that replaces Millwright never mixes two versions of them.

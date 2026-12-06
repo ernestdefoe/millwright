@@ -5,6 +5,7 @@ namespace ErnestDefoe\Millwright\Work;
 use ErnestDefoe\Millwright\Apply\Applier;
 use ErnestDefoe\Millwright\Apply\Journal;
 use ErnestDefoe\Millwright\Apply\Restore;
+use ErnestDefoe\Millwright\Run\Drivers;
 use ErnestDefoe\Millwright\Run\Steps;
 use ErnestDefoe\Millwright\Run\StepsFactory;
 use Flarum\Foundation\Config;
@@ -38,6 +39,7 @@ class ComposerStepsFactory implements StepsFactory
         protected Config $config,
         protected Forum $forum,
         protected ClientInterface $http,
+        protected Drivers $drivers,
     ) {
     }
 
@@ -127,7 +129,8 @@ class ComposerStepsFactory implements StepsFactory
             $run,
             new Fetcher($this->translator, $this->http, $workDir->staging(), $this->paths->base.'/auth.json'),
             new Applier($this->translator, $this->paths->vendor, $workDir->staging(), $workDir->trash(), $journal),
-            $this->http
+            $this->http,
+            $this->drivers
         );
     }
 }

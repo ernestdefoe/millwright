@@ -53,6 +53,8 @@ export interface RunPanelAttrs extends ComponentAttrs {
   onprogress: (data: StepPayload) => void;
   ondone: (run: Run | null) => void;
   onrollback: (data: RollbackPayload) => void;
+  /** The hand-over to Flarum's Extension Manager is done: the page shows nothing else and asks nothing more of Millwright. */
+  onhandedover?: () => void;
   ondismiss: () => void;
 }
 
@@ -146,12 +148,21 @@ export default class RunPanel extends Component<RunPanelAttrs> {
     if (run?.handOver) this.handOver = run.handOver;
     if (run?.phase) this.lastPhase = run.phase;
 
-    if (!this.handedOver && handOverDone(this.handOver, run)) {
-      this.handedOver = true;
-      this.polling = false;
-    }
+    if (!this.handedOver && handOverDone(this.handOver, run)) this.finishHandOver();
 
     return this.handedOver;
+  }
+
+  private finishHandOver() {
+    this.handedOver = true;
+    this.polling = false;
+    this.attrs.onhandedover?.();
+  }
+
+  /** Millwright's page is gone with Millwright, so the button opens the Extension Manager's (reloading, for its code). */
+  openExtensionManager() {
+    window.location.hash = app.route('extension', { id: 'flarum-extension-manager' });
+    window.location.reload();
   }
 
   handedOverView() {
@@ -164,8 +175,8 @@ export default class RunPanel extends Component<RunPanelAttrs> {
           {app.translator.trans('ernestdefoe-millwright.admin.run.handed_over', { version: this.handOver })}
         </p>
         <div className="Millwright-runActions">
-          <Button className="Button Button--primary" onclick={() => window.location.reload()}>
-            {app.translator.trans('ernestdefoe-millwright.admin.run.reload_page')}
+          <Button className="Button Button--primary" onclick={() => this.openExtensionManager()}>
+            {app.translator.trans('ernestdefoe-millwright.admin.run.open_extension_manager')}
           </Button>
         </div>
       </div>
@@ -341,7 +352,8 @@ export default class RunPanel extends Component<RunPanelAttrs> {
    * cleanup of leftover files (ClaudiusH, 2026-10-07).
    */
   actions(run: Run, done: boolean, rolled: boolean, failed: boolean) {
-    if (canStop(run)) {
+    // Not while the files are going in: Stop could not take effect, and offering it there worries for nothing.
+    if (canStop(run) && !this.swapping) {
       return (
         <div className="Millwright-runActions">
           <Button className="Button Button--link Millwright-undo" disabled={this.stopping} onclick={() => confirmStop(() => this.stop(run.id))}>
@@ -549,8 +561,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
         .then(() => this.missed(e))
         .catch((p: RequestError) => {
           if (millwrightGone(this.handOver, p?.status, this.misses + 1)) {
-            this.handedOver = true;
-            this.polling = false;
+            this.finishHandOver();
             m.redraw();
             return;
           }

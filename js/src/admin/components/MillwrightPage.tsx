@@ -58,6 +58,8 @@ export default class MillwrightPage extends ExtensionPage<MillwrightPageAttrs> {
   loadError: string | null = null;
   /** The 10-second safety net for the first load, cleared when the page goes. */
   private loadTimeout: ReturnType<typeof setTimeout> | null = null;
+  /** The run handed Flarum over to its Extension Manager and removed Millwright. */
+  private handedOver = false;
   host: HostReport | null = null;
   installed: Installed[] = [];
   updates: Updates = { available: {}, checkedAt: null, stale: true, uncheckable: [], tracking: [] };
@@ -155,6 +157,9 @@ export default class MillwrightPage extends ExtensionPage<MillwrightPageAttrs> {
   }
 
   load() {
+    // Millwright is gone after a hand-over; nothing here answers any more.
+    if (this.handedOver) return;
+
     this.loadError = null;
 
     app
@@ -215,11 +220,12 @@ export default class MillwrightPage extends ExtensionPage<MillwrightPageAttrs> {
            * invites somebody to start a second one, and the honest answer to
            * the second press is a refusal — better not to offer it.
            */}
-          {this.showingRun() ? this.runPanel() : null}
+          {this.showingRun() || this.handedOver ? this.runPanel() : null}
 
-          {this.hidesPage() ? null : this.tabs()}
+          {/* After a hand-over Millwright is gone: its tabs would only ask for things that no longer exist. */}
+          {this.hidesPage() || this.handedOver ? null : this.tabs()}
 
-          {this.hidesPage() ? null : this.tabBody()}
+          {this.hidesPage() || this.handedOver ? null : this.tabBody()}
         </div>
       </div>
     );
@@ -372,6 +378,9 @@ export default class MillwrightPage extends ExtensionPage<MillwrightPageAttrs> {
           // Versions on the cards are stale the moment an update lands.
           this.load();
           this.reloadIfSelf(run);
+        }}
+        onhandedover={() => {
+          this.handedOver = true;
         }}
         onrollback={(data: RollbackPayload) => {
           this.run = data.run;

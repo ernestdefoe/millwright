@@ -117,13 +117,27 @@ class Fakes
         );
     }
 
+    /** Drivers on a sync queue: no worker, nothing queued. */
+    public static function drivers(): \ErnestDefoe\Millwright\Run\Drivers
+    {
+        $factory = new class () implements \Illuminate\Contracts\Queue\Factory {
+            public function connection($name = null)
+            {
+                return new \Illuminate\Queue\SyncQueue();
+            }
+        };
+
+        return new \ErnestDefoe\Millwright\Run\Drivers(EnglishTranslator::make(), $factory, new \Psr\Log\NullLogger());
+    }
+
     public static function steps(RunContext $run): ComposerSteps
     {
         return ComposerSteps::for(
             $run,
             new Fetcher(EnglishTranslator::make(), new Client(), $run->workDir.'/staging'),
             new Applier(EnglishTranslator::make(), $run->installPath.'/vendor', $run->workDir.'/staging', $run->workDir.'/trash', $run->journal),
-            new Client()
+            new Client(),
+            self::drivers()
         );
     }
 }

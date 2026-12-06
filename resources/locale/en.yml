@@ -277,8 +277,11 @@ ernestdefoe-millwright:
       dismiss: Dismiss
       reload_page: Reload the page
       # After a hand-over this page is Millwright's old code; the Extension Manager carries on (Ernest, dev, 2026-12-06).
-      handed_over_title: "Flarum's Extension Manager has taken over"
-      handed_over: "Flarum is now {version} and Flarum's Extension Manager has taken over. Reload this page."
+      handed_over_title: "Update finished: Flarum's Extension Manager has taken over"
+      handed_over: >-
+        Flarum is now {version}, and Flarum's Extension Manager has replaced Millwright. Your forum is working.
+        From now on, extensions are installed and updated from the Extension Manager's page.
+      open_extension_manager: Open the Extension Manager
       reload_page_why: This page still has the previous versions' code and version numbers until it reloads.
       # Each of these says what IS happening, not just that something is wrong.
       # A message that only signals trouble is how somebody ends up refreshing a

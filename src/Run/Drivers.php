@@ -4,6 +4,8 @@ namespace ErnestDefoe\Millwright\Run;
 
 use Flarum\Locale\TranslatorInterface;
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
+use Illuminate\Queue\DatabaseQueue;
+use Illuminate\Queue\RedisQueue;
 use Illuminate\Queue\SyncQueue;
 use Psr\Log\LoggerInterface;
 
@@ -94,6 +96,57 @@ class Drivers
              */
             return false;
         }
+    }
+
+    /**
+     * Take this run's waiting StepJobs off the queue, before a swap that removes
+     * Millwright (the hand-over to Flarum's Extension Manager). A job left
+     * there fails as an "incomplete class" in any worker that starts after the
+     * swap: the run is started with one queued, and on a forum whose worker is
+     * not running it simply waits (rehearse21, 2026-12-06). The page drives the
+     * run either way. Redis and database queues; others are left as they are.
+     *
+     * @return int how many were taken off
+     */
+    public function forgetQueued(string $runId): int
+    {
+        try {
+            $queue = $this->unwrap($this->queue->connection());
+
+            if ($queue instanceof RedisQueue) {
+                $redis = $queue->getConnection();
+                $key = $queue->getQueue(null);
+                $removed = 0;
+
+                // Called by name: illuminate/redis is the forum's, and its connection class varies by client.
+                foreach ((array) call_user_func([$redis, 'lrange'], $key, 0, -1) as $payload) {
+                    $removed += self::isFor((string) $payload, $runId) ? (int) call_user_func([$redis, 'lrem'], $key, 1, $payload) : 0;
+                }
+
+                return $removed;
+            }
+
+            if ($queue instanceof DatabaseQueue) {
+                $table = (new \ReflectionProperty($queue, 'table'))->getValue($queue);
+                $rows = $queue->getDatabase()->table($table)->where('queue', $queue->getQueue(null))->get(['id', 'payload']);
+                $ids = $rows->filter(fn ($row) => self::isFor((string) $row->payload, $runId))->pluck('id')->all();
+
+                return $ids === [] ? 0 : $queue->getDatabase()->table($table)->whereIn('id', $ids)->delete();
+            }
+        } catch (\Throwable $e) {
+            $this->log->warning("[millwright] could not take run $runId's jobs off the queue before the hand-over: ".$e->getMessage());
+        }
+
+        return 0;
+    }
+
+    /** A queued payload that is a StepJob for this run. */
+    public static function isFor(string $payload, string $runId): bool
+    {
+        $data = json_decode($payload, true);
+
+        return is_array($data) && ($data['data']['commandName'] ?? null) === StepJob::class
+            && str_contains((string) ($data['data']['command'] ?? ''), '"'.$runId.'"');
     }
 
     /**
