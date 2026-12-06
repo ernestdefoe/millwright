@@ -66,7 +66,11 @@ class Finaliser
      * updater is asked to (see FlarumUpdater). If neither works, this request
      * undoes the update before it ends, because no later one could.
      */
-    public function bridgeCore(): string
+    /**
+     * @param \Closure(): string|null $inside more work that must succeed for the bridge to count, run in its
+     *        try so a failure is put back with everything else (a hand-over's finish: HandOverFinish)
+     */
+    public function bridgeCore(?\Closure $inside = null): string
     {
         $run = $this->run;
         $ledger = new MigrationLedger($run->translator, $run->workDir);
@@ -83,7 +87,9 @@ class Finaliser
          * proc_open Flarum's updater is not there to ask.
          */
         if ($was !== null && $was === CoreVersion::onDisk($run->vendor())) {
-            return $run->translator->trans('ernestdefoe-millwright.api.composer.core_same_version', ['version' => $was]);
+            $same = $run->translator->trans('ernestdefoe-millwright.api.composer.core_same_version', ['version' => $was]);
+
+            return $inside === null ? $same : $same.'. '.$inside();
         }
 
         $flag = $run->workDir.'/'.ComposerSteps::BRIDGE_STARTED;
@@ -107,7 +113,9 @@ class Finaliser
                 throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.core_db_unchanged', ['version' => $was]));
             }
 
-            return $run->translator->trans('ernestdefoe-millwright.api.composer.core_moved', ['from' => $was, 'to' => $now]);
+            $moved = $run->translator->trans('ernestdefoe-millwright.api.composer.core_moved', ['from' => $was, 'to' => $now]);
+
+            return $inside === null ? $moved : $moved.'. '.$inside();
         } catch (Throwable $e) {
             /*
              * What migrate did run before it failed, recorded while the new
@@ -330,7 +338,7 @@ class Finaliser
         }
     }
 
-    /** After a hand-over swap: finish the run here, so it never waits on the admin page. See HandOverFinish. */
+    /** After a hand-over swap: finish the run here, so it never waits on the admin page. Throws when it cannot. See HandOverFinish. */
     public function finishHandOver(): string
     {
         return (new HandOverFinish($this->run, $this->http))->finish();

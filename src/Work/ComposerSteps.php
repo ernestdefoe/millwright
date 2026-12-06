@@ -10,11 +10,13 @@ use ErnestDefoe\Millwright\Apply\Swapping;
 use ErnestDefoe\Millwright\Host\Opcache;
 use ErnestDefoe\Millwright\Host\StorageDir;
 use ErnestDefoe\Millwright\Plan\Change;
+use ErnestDefoe\Millwright\Plan\CoreSubclasses;
 use ErnestDefoe\Millwright\Plan\HandOver;
 use ErnestDefoe\Millwright\Run\Drivers;
 use ErnestDefoe\Millwright\Run\Reverted;
 use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Run\Steps;
+use Flarum\Extension\Extension;
 use GuzzleHttp\ClientInterface;
 use RuntimeException;
 
@@ -51,6 +53,59 @@ class ComposerSteps implements Steps
         protected Finaliser $finaliser,
         protected Drivers $drivers,
     ) {
+    }
+
+    /**
+     * Stop, with nothing changed, when an enabled extension subclasses part of
+     * Flarum and calls a method the new Flarum, already downloaded, no longer
+     * has (Plan\CoreSubclasses). irmmr/flarum-ext-rtl on 2.1 failed every
+     * stylesheet; the update had to be the thing that said so, before the swap.
+     *
+     * @param list<Change> $plan
+     */
+    protected function refuseBrokenSubclasses(array $plan): void
+    {
+        $run = $this->run;
+        $targetCore = $run->workDir.'/staging/flarum/core/src';
+
+        if (! $this->movesCore($plan) || ! is_dir($targetCore)) {
+            return;
+        }
+
+        $changing = [];
+        $version = '';
+        foreach ($plan as $change) {
+            $changing[$change->package] = $change->op;
+            $version = $change->package === 'flarum/core' ? (string) $change->to : $version;
+        }
+
+        $enabled = json_decode((string) $run->forum->settings->get('extensions_enabled', '[]'), true);
+        $dirs = [];
+
+        foreach (CoreSubclasses::extensions(array_values((array) (RunContext::readJson($run->installPath.'/composer.lock')['packages'] ?? []))) as $name) {
+            if (($changing[$name] ?? null) === Change::REMOVE || ! in_array(Extension::nameToId($name), is_array($enabled) ? $enabled : [], true)) {
+                continue;
+            }
+
+            $dirs[$name] = isset($changing[$name]) ? $run->workDir.'/staging/'.$name : $run->vendor().'/'.$name;
+        }
+
+        $broken = CoreSubclasses::broken($dirs, $targetCore);
+
+        if ($broken === []) {
+            return;
+        }
+
+        $this->planner->startFromSaved();
+        $first = $broken[0];
+
+        throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.subclass_broken', [
+            'package' => $first['package'],
+            'parent' => $first['parent'],
+            'methods' => implode('(), ', $first['missing']).'()',
+            'version' => $version,
+            'others' => count($broken) > 1 ? ' '.$run->translator->trans('ernestdefoe-millwright.api.composer.subclass_broken_more', ['list' => implode(', ', array_unique(array_column(array_slice($broken, 1), 'package')))]) : '',
+        ]));
     }
 
     /** One run's steps, with its phases wired to each other. */
@@ -145,6 +200,9 @@ class ComposerSteps implements Steps
             throw new Reverted($run->translator->trans('ernestdefoe-millwright.api.run.put_back_resumed'), $finisher->putBack());
         }
 
+        // Before anything moves: an extension that would break on the new Flarum stops the run here.
+        $this->refuseBrokenSubclasses($plan);
+
         $this->planner->editRequirements();
 
         // A hand-over removes Millwright: no StepJob of ours may be left waiting for a worker started after it.
@@ -215,19 +273,25 @@ class ComposerSteps implements Steps
         }
 
         return function () use ($core, $handOver): string {
-            $notes = $core ? [$this->finaliser->bridgeCore()] : [];
+            $handOverNotes = $handOver ? fn (): string => $this->handOver() : null;
 
-            if ($handOver) {
-                $settings = $this->run->forum->settings;
-                $enabled = json_decode((string) $settings->get('extensions_enabled', '[]'), true);
-                $settings->set('extensions_enabled', json_encode(HandOver::enabled(is_array($enabled) ? array_values($enabled) : [])));
-                $notes[] = $this->run->translator->trans('ernestdefoe-millwright.api.composer.handed_over');
-                // Now, not in a later request: the admin page may be gone by then.
-                $notes[] = $this->finaliser->finishHandOver();
+            // A hand-over finishes inside the bridge: if it cannot, the bridge puts everything back.
+            if ($core) {
+                return $this->finaliser->bridgeCore($handOverNotes);
             }
 
-            return implode('. ', $notes);
+            return $handOverNotes !== null ? $handOverNotes() : '';
         };
+    }
+
+    /** Flarum's Extension Manager enabled in Millwright's place, and the run finished here (HandOverFinish). */
+    protected function handOver(): string
+    {
+        $settings = $this->run->forum->settings;
+        $enabled = json_decode((string) $settings->get('extensions_enabled', '[]'), true);
+        $settings->set('extensions_enabled', json_encode(HandOver::enabled(is_array($enabled) ? array_values($enabled) : [])));
+
+        return $this->run->translator->trans('ernestdefoe-millwright.api.composer.handed_over').'. '.$this->finaliser->finishHandOver();
     }
 
     /** @param list<Change> $plan */

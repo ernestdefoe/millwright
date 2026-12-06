@@ -191,6 +191,11 @@ ernestdefoe-millwright:
           If the update breaks the site it is put back. Check with the {count, plural, one {author} other {authors}} first,
           or remove {count, plural, one {it} other {them}} for the update; disabling is not enough, because Composer still loads the copy.
         row_overrides: "replaces {classes}"
+        # Before the button: extensions built on Flarum's own classes (irmmr/flarum-ext-rtl broke 2.1's stylesheets).
+        subclasses: >-
+          {count, plural, one {This extension builds on part of Flarum itself, which can change between versions.} other {These extensions build on parts of Flarum itself, which can change between versions.}}
+          The update checks {count, plural, one {it} other {them}} against Flarum {version} before anything changes, and stops if one would break.
+        row_subclasses: "extends {classes}"
         row_blocked: "no release for this Flarum — asks for {requires}"
         row_updating: "will update to {version}"
         row_unknown: could not be checked
@@ -656,7 +661,13 @@ ernestdefoe-millwright:
       put_back_answering: "Everything was put back, and the forum answers again."
       handed_over: "Flarum's Extension Manager is enabled in Millwright's place"
       hand_over_finished: "The update was finished here, so it does not depend on this page staying open: database brought up to date, assets published and caches cleared"
-      hand_over_finish_later: "The update could not be finished here ({error}), so the Extension Manager's finishing steps run next"
+      hand_over_site_broken: "the forum does not answer on the new Flarum ({why})"
+      hand_over_assets_broken: "the new Flarum could not build the forum's pages ({bundles} missing): an extension may not work with it yet"
+      subclass_broken: >-
+        Nothing was changed. {package} replaces part of Flarum ({parent}) and calls {methods}, which
+        Flarum {version} no longer has, so the forum could not build its pages after the update.{others}
+        Disable {package}, or update it to a release that supports Flarum {version}, then try again.
+      subclass_broken_more: "The same goes for: {list}."
       hand_over_planned: "Flarum's Extension Manager required ({constraint}) and Millwright removed, to hand over"
       put_back_not_answering: "Everything was put back, but {url} does not answer ({why}). {steps}"
       put_back_unchecked: "Everything was put back, but this forum's address is not known here, so whether it answers could not be checked. If it does not: {steps}"

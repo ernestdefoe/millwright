@@ -3,6 +3,7 @@
 namespace ErnestDefoe\Millwright\Work;
 
 use ErnestDefoe\Millwright\Host\FlarumUpdater;
+use ErnestDefoe\Millwright\Host\SiteHealth;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Host\StorageDir;
 use ErnestDefoe\Millwright\Plan\Change;
@@ -10,7 +11,6 @@ use Flarum\Extension\Extension;
 use Flarum\Foundation\Paths;
 use GuzzleHttp\ClientInterface;
 use Illuminate\Contracts\Cache\Repository as Cache;
-use Throwable;
 
 /**
  * Finishing a hand-over to Flarum's Extension Manager in the step that made
@@ -33,7 +33,9 @@ use Throwable;
  *     compiles every bundle on the new code (RevisionCompiler::getUrl).
  *
  * When it succeeds the run has nothing left to finalise (ComposerSteps), and
- * StepRunner ends it in the same call. When it fails, finalise runs as before.
+ * StepRunner ends it in the same call. When it fails, or the new Flarum's pages
+ * cannot be built, it throws inside the core bridge, which puts everything
+ * back: never "finished" over a broken forum.
  */
 class HandOverFinish
 {
@@ -51,23 +53,48 @@ class HandOverFinish
         return is_file($workDir.'/'.self::MARKER);
     }
 
-    /** @return string the line for the run's log */
+    /**
+     * @return string the line for the run's log
+     *
+     * @throws \RuntimeException when the new Flarum cannot be finished here, or its pages cannot be built:
+     *         called inside the core bridge (Finaliser::bridgeCore), which then puts everything back
+     */
     public function finish(): string
     {
-        $t = $this->run->translator;
-
-        try {
-            $this->run->composer->processes() ? $this->inProcesses() : $this->onDisk();
-        } catch (Throwable $e) {
-            $this->run->forum->log->warning('[millwright] the hand-over could not finish in its swap step, so finalise finishes it: '.$e->getMessage());
-
-            return $t->trans('ernestdefoe-millwright.api.composer.hand_over_finish_later', ['error' => FlarumCommand::excerpt($e->getMessage())]);
-        }
-
+        $this->run->composer->processes() ? $this->inProcesses() : $this->onDisk();
+        $this->assertFrontendBuilds();
         $this->endSwap();
         StateFile::write($this->run->workDir.'/'.self::MARKER, ['finished' => time()]);
 
-        return $t->trans('ernestdefoe-millwright.api.composer.hand_over_finished');
+        return $this->run->translator->trans('ernestdefoe-millwright.api.composer.hand_over_finished');
+    }
+
+    /**
+     * "Your forum is working" only when it is: / and /api answering is not enough, because a stylesheet that
+     * cannot be built on the new Flarum (an extension calling a method it removed) fails only when one is
+     * compiled (dev, 2026-12-06: every asset compile failed while / still answered from the old bundles).
+     * The forum page is asked for, which compiles its bundles on the new code, and the forum's and admin's
+     * bundles must then be in the manifest.
+     */
+    protected function assertFrontendBuilds(): void
+    {
+        $t = $this->run->translator;
+
+        if ($this->run->siteUrl !== '') {
+            $answer = (new SiteHealth($t, $this->http, $this->run->siteUrl))->check();
+
+            if (! $answer['ok']) {
+                throw new \RuntimeException($t->trans('ernestdefoe-millwright.api.composer.hand_over_site_broken', ['why' => $answer['why']]));
+            }
+        }
+
+        $manifest = StateFile::read($this->run->forum->container->make(Paths::class)->public.'/assets/rev-manifest.json');
+        $bundles = $this->run->composer->processes() ? ['forum.js', 'forum.css', 'admin.js', 'admin.css'] : ['forum.js', 'forum.css'];
+        $missing = array_values(array_filter($bundles, fn (string $b) => empty($manifest[$b])));
+
+        if ($missing !== []) {
+            throw new \RuntimeException($t->trans('ernestdefoe-millwright.api.composer.hand_over_assets_broken', ['bundles' => implode(', ', $missing)]));
+        }
     }
 
     protected function inProcesses(): void

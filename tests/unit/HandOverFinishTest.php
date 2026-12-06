@@ -86,6 +86,49 @@ class HandOverFinishTest extends TestCase
         $this->assertFileDoesNotExist("$p/public/assets/rev-manifest.json");
     }
 
+    /**
+     * "Your forum is working" only when its pages can be built on the new Flarum: a bundle missing from the
+     * manifest after the rebuild means a stylesheet or script failed to compile (irmmr/flarum-ext-rtl on 2.1),
+     * and the hand-over must throw so the bridge puts everything back.
+     */
+    public function test_a_hand_over_never_finishes_over_pages_that_cannot_be_built(): void
+    {
+        $p = $this->dir.'/project';
+        $run = $this->context();
+        $run->forum->container->instance(Paths::class, new Paths(['base' => $p, 'public' => "$p/public", 'storage' => "$p/storage", 'vendor' => "$p/vendor"]));
+        $finish = new HandOverFinish($run, new Client());
+        $all = $run->composer->processes() ? ['forum.js', 'forum.css', 'admin.js', 'admin.css'] : ['forum.js', 'forum.css'];
+
+        file_put_contents("$p/public/assets/rev-manifest.json", json_encode(array_fill_keys($all, 'abc')));
+        (fn () => $this->assertFrontendBuilds())->call($finish);
+
+        file_put_contents("$p/public/assets/rev-manifest.json", json_encode(['forum.js' => 'abc']));
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('forum.css');
+        (fn () => $this->assertFrontendBuilds())->call($finish);
+    }
+
+    /** Wired: the finish runs inside the core bridge, whose failure path puts everything back. */
+    public function test_the_hand_over_finishes_inside_the_bridge(): void
+    {
+        $steps = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/ComposerSteps.php');
+        $bridge = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/Finaliser.php');
+
+        $this->assertStringContainsString('return $this->finaliser->bridgeCore($handOverNotes);', $steps);
+        $this->assertMatchesRegularExpression('/try \{[\s\S]*?\$inside\(\)[\s\S]*?\} catch \(Throwable \$e\)/', $bridge);
+        $finish = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/HandOverFinish.php');
+        $this->assertMatchesRegularExpression('/\$this->assertFrontendBuilds\(\);[\s\S]*?self::MARKER/', $finish, 'checked before it is marked finished');
+    }
+
+    /** Wired: the swap stops before anything moves when an extension would break on the new Flarum. */
+    public function test_the_swap_checks_subclasses_before_anything_moves(): void
+    {
+        $steps = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/ComposerSteps.php');
+
+        $this->assertMatchesRegularExpression('/\$this->refuseBrokenSubclasses\(\$plan\);\s*\$this->planner->editRequirements\(\);[\s\S]*Swapping::begin/', $steps);
+        $this->assertMatchesRegularExpression('/\$this->planner->startFromSaved\(\);[\s\S]{0,40}\$first = \$broken\[0\];[\s\S]*throw new RuntimeException/', $steps);
+    }
+
     /** Wired: the hand-over's swap step finishes the run before it returns. */
     public function test_the_hand_over_swap_step_finishes_the_run(): void
     {

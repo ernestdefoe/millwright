@@ -688,10 +688,14 @@ a.Millwright-name {
 .Millwright-errorWhere { font-weight: 700; margin-bottom: 8px; font-size: 13px; }
 
 .Millwright-errorText {
-  // Composer's own words, scrolling sideways rather than wrapping mid-constraint
-  // — the exact string is what somebody searches for.
-  white-space: pre;
-  overflow-x: auto;
+  // Composer's own words, line breaks kept. Wrapped, not scrolled sideways:
+  // the last line is often the one that matters ("…Everything was put back")
+  // and it ran off the edge, cut off (rehearse21, 2026-12-06). Copying the text
+  // still gives the exact string to search for.
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+  overflow-y: auto;
   max-height: 260px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;

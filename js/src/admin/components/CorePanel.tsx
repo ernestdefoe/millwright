@@ -195,6 +195,7 @@ export default class CorePanel extends Component<CoreAttrs> {
     const updating = p.updating || 0;
     const pending = (p.pending || []).length;
     const overrides = p.overrides || [];
+    const subclasses = p.subclasses || [];
 
     return (
       <div className="Millwright-coreSummary">
@@ -216,6 +217,24 @@ export default class CorePanel extends Component<CoreAttrs> {
                 <li>
                   <b>{o.package}</b>{' '}
                   {app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_overrides', { classes: <code>{o.classes.join(', ')}</code> })}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {/*
+         * Extensions built on Flarum's own classes. Their require can say yes while the new Flarum has changed
+         * what they call (irmmr/flarum-ext-rtl on 2.1 broke every stylesheet). Named before anything is pressed;
+         * the update itself checks them against the new Flarum and stops, with nothing changed, if one would break.
+         */}
+        {subclasses.length ? (
+          <div className="Millwright-coreOverrides">
+            {app.translator.trans('ernestdefoe-millwright.admin.updater.core.subclasses', { count: subclasses.length, version: p.target })}
+            <ul>
+              {subclasses.map((o) => (
+                <li>
+                  <b>{o.package}</b>{' '}
+                  {app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_subclasses', { classes: <code>{o.classes.join(', ')}</code> })}
                 </li>
               ))}
             </ul>

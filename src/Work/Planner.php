@@ -195,7 +195,7 @@ class Planner
     /**
      * Copy the manifests aside the first time; put them back on every retry.
      */
-    protected function startFromSaved(): void
+    public function startFromSaved(): void
     {
         foreach (['composer.lock', 'composer.json'] as $file) {
             $saved = $this->run->workDir.'/'.$file.'.before';

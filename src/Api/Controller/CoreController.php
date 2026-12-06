@@ -5,10 +5,13 @@ namespace ErnestDefoe\Millwright\Api\Controller;
 use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Plan\CoreOverrides;
+use ErnestDefoe\Millwright\Plan\CoreSubclasses;
 use ErnestDefoe\Millwright\Plan\CoreUpgrade;
 use ErnestDefoe\Millwright\Plan\HandOver;
 use ErnestDefoe\Millwright\Work\UpdateCheck;
 use Flarum\Foundation\Application;
+use Flarum\Extension\Extension;
+use Flarum\Extension\ExtensionManager;
 use Flarum\Foundation\Paths;
 use Flarum\Http\RequestUtil;
 use Flarum\Locale\TranslatorInterface;
@@ -33,6 +36,7 @@ class CoreController implements RequestHandlerInterface
         protected Paths $paths,
         protected Application $app,
         protected UpdateCheck $updates,
+        protected ExtensionManager $extensions,
     ) {
     }
 
@@ -91,6 +95,13 @@ class CoreController implements RequestHandlerInterface
 
         // Extensions that replace part of Flarum: their `require` can say yes and still be wrong.
         $preflight['overrides'] = (new CoreOverrides())->find($packages, $this->paths->vendor);
+
+        // Enabled extensions that subclass Flarum's own classes: named here, and checked against the new Flarum
+        // before its files go in (ComposerSteps::refuseBrokenSubclasses; irmmr/flarum-ext-rtl on 2.1).
+        $preflight['subclasses'] = array_values(array_filter(
+            CoreSubclasses::find($packages, $this->paths->vendor, $this->paths->vendor.'/flarum/core/src'),
+            fn (array $s) => $this->extensions->isEnabled(Extension::nameToId($s['package']))
+        ));
 
         return new JsonResponse([
             'current' => $current,

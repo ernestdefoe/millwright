@@ -169,6 +169,8 @@ export interface Preflight {
   blocked: number;
   updating: number;
   overrides?: CoreOverride[];
+  /** Enabled extensions that subclass Flarum's own classes; checked against the new Flarum before the swap. */
+  subclasses?: CoreOverride[];
   /** From Flarum 2.1, this update hands over from Millwright to Flarum's Extension Manager. */
   handOver?: boolean;
 }
