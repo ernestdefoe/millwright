@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   cardOffers,
+  handOverDone,
+  millwrightGone,
   dismissalApplies,
   hidesPage,
   pollOutcome,
@@ -274,5 +276,28 @@ describe('stopping an update', () => {
     expect(canStop({ state: 'running', phase: 'apply' })).toBe(false);
     expect(canStop({ state: 'running', phase: 'finalise' })).toBe(false);
     expect(canStop({ state: 'done', phase: 'plan' })).toBe(false);
+  });
+});
+
+/*
+ * Dev, 2026-12-06: after the hand-over the page sat at "Downloading 33 of 35",
+ * failing to reach the forum, on an update that had worked.
+ */
+describe('a hand-over to the Extension Manager', () => {
+  it('is done once the run is past the swap that removes Millwright', () => {
+    expect(handOverDone('v2.1.0-beta.3', { id: 'r', state: 'running', phase: 'finalise' })).toBe(true);
+    expect(handOverDone('v2.1.0-beta.3', { id: 'r', state: 'done', phase: 'finalise' })).toBe(true);
+  });
+
+  it('is not done before the swap, and an ordinary update never is', () => {
+    expect(handOverDone('v2.1.0-beta.3', { id: 'r', state: 'running', phase: 'fetch' })).toBe(false);
+    expect(handOverDone('', { id: 'r', state: 'running', phase: 'finalise' })).toBe(false);
+    expect(handOverDone(null, { id: 'r', state: 'done', phase: 'finalise' })).toBe(false);
+  });
+
+  it('counts a Millwright-only route answering 404 as Millwright gone, only during a hand-over', () => {
+    expect(millwrightGone('v2.1.0-beta.3', 404)).toBe(true);
+    expect(millwrightGone('v2.1.0-beta.3', 500)).toBe(false);
+    expect(millwrightGone('', 404)).toBe(false);
   });
 });

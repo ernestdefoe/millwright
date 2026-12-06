@@ -23,6 +23,8 @@ export interface Run extends RunLike {
   migrations: string[];
   /** Packages a finished run changed; null while running or without a plan. */
   changed?: number | null;
+  /** The Flarum version a hand-over to the Extension Manager moves to, '' or absent otherwise. */
+  handOver?: string;
 }
 
 export interface UpdateHint {

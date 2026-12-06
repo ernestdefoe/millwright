@@ -204,6 +204,8 @@ class RunStore
             'changed' => $changed,
             'packages' => array_values(array_filter((array) ($manifest['packages'] ?? []), 'is_string')),
             'mode' => (string) ($manifest['mode'] ?? 'update'),
+            // The version a hand-over to the Extension Manager moves to: the page stops at the swap that removes Millwright.
+            'handOver' => (string) ($manifest['handOver'] ?? ''),
             // The database changes undoing would reverse; see MigrationLedger.
             'migrations' => array_values(array_map(fn ($m) => (string) ($m['migration'] ?? ''), (array) $migrations)),
         ];

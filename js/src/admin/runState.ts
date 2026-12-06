@@ -98,6 +98,21 @@ export function shouldPoll(run: RunLike | null | undefined, polling: boolean): b
   return !polling && runIsLive(run);
 }
 
+/**
+ * Whether a run that hands over to Flarum's Extension Manager has got past the swap that removes
+ * Millwright. Finalise (or done) only comes after that swap, so from there on this page is old code
+ * talking to an Extension Manager: it says so and stops (Ernest, dev, 2026-12-06: it sat at
+ * "Downloading 33 of 35", failing to reach the forum, on an update that had worked).
+ */
+export function handOverDone(handOver: string | null | undefined, run: RunLike | null | undefined): boolean {
+  return !!handOver && !!run && (run.phase === 'finalise' || run.state === 'done');
+}
+
+/** A Millwright-only route answering 404 during a hand-over: Millwright has been removed. */
+export function millwrightGone(handOver: string | null | undefined, status: number | null | undefined): boolean {
+  return !!handOver && status === 404;
+}
+
 export type PollAction = 'drive' | 'watch' | 'pause';
 
 export interface PollOutcome {

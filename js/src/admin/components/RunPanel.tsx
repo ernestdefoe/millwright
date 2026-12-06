@@ -1,7 +1,7 @@
 import app from 'flarum/admin/app';
 import apiUrl from '../apiUrl';
 import { alertError, errorPayload } from '../errors';
-import { canStop, isSwappingAnswer, pollOutcome, runIsOver, shouldPoll } from '../runState';
+import { canStop, handOverDone, isSwappingAnswer, millwrightGone, pollOutcome, runIsOver, shouldPoll } from '../runState';
 import { confirmStop, stopRun } from '../stopRun';
 import type { RollbackPayload, Run, StatePayload, StepPayload } from '../types';
 import Component, { type ComponentAttrs } from 'flarum/common/Component';
@@ -90,6 +90,12 @@ export default class RunPanel extends Component<RunPanelAttrs> {
 
   /** The run the loop is following, so a new one starts with a clean slate. */
   private following: string | null = null;
+  /** The version this run hands over at, kept from the first answer that says so (an Extension Manager's may not). */
+  private handOver: string | null = null;
+  /** The hand-over has removed Millwright: nothing on this page can drive or read the run any more. */
+  private handedOver = false;
+  /** Set while one failure is being checked against the hand-over, so it is asked once per failure. */
+  private probed = false;
 
   oncreate(vnode: Mithril.VnodeDOM<RunPanelAttrs, this>) {
     super.oncreate(vnode);
@@ -119,11 +125,45 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       this.outcome = pollOutcome(null, 0);
       this.paused = false;
       this.swapping = false;
+      this.handOver = null;
+      this.handedOver = false;
     }
 
-    if (!this.rollingBack && !this.paused && shouldPoll(run, this.polling)) {
+    this.notice(run);
+
+    if (!this.handedOver && !this.rollingBack && !this.paused && shouldPoll(run, this.polling)) {
       this.poll();
     }
+  }
+
+  /** Keeps the hand-over target, and stops the loop once the swap that removes Millwright is behind the run. */
+  private notice(run: Run | null | undefined): boolean {
+    if (run?.handOver) this.handOver = run.handOver;
+
+    if (!this.handedOver && handOverDone(this.handOver, run)) {
+      this.handedOver = true;
+      this.polling = false;
+    }
+
+    return this.handedOver;
+  }
+
+  handedOverView() {
+    return (
+      <div className="Millwright-run">
+        <div className="Millwright-runHead">
+          <h3>{app.translator.trans('ernestdefoe-millwright.admin.run.handed_over_title')}</h3>
+        </div>
+        <p className="Millwright-runHandedOver">
+          {app.translator.trans('ernestdefoe-millwright.admin.run.handed_over', { version: this.handOver })}
+        </p>
+        <div className="Millwright-runActions">
+          <Button className="Button Button--primary" onclick={() => window.location.reload()}>
+            {app.translator.trans('ernestdefoe-millwright.admin.run.reload_page')}
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   onremove() {
@@ -145,6 +185,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
   view() {
     const run = this.attrs.run;
     if (!run) return null;
+    if (this.handedOver) return this.handedOverView();
 
     const failed = run.state === 'failed';
     const done = run.state === 'done';
@@ -462,6 +503,11 @@ export default class RunPanel extends Component<RunPanelAttrs> {
         this.swapping = false;
         this.attrs.onprogress(data);
 
+        if (this.notice(data.run)) {
+          m.redraw();
+          return;
+        }
+
         if (data.idle) {
           this.polling = false;
           this.attrs.ondone(data.run);
@@ -484,6 +530,26 @@ export default class RunPanel extends Component<RunPanelAttrs> {
     }
 
     this.swapping = false;
+
+    // During a hand-over a failure may mean Millwright is gone: ask a route only Millwright has.
+    if (this.handOver && !this.probed) {
+      this.probed = true;
+      app
+        .request({ method: 'GET', url: apiUrl() + '/millwright/config', errorHandler: () => {} })
+        .then(() => this.missed(e))
+        .catch((p: RequestError) => {
+          if (millwrightGone(this.handOver, p?.status)) {
+            this.handedOver = true;
+            this.polling = false;
+            m.redraw();
+            return;
+          }
+          this.missed(e);
+        });
+      return;
+    }
+    this.probed = false;
+
     this.misses++;
     this.lastStatus = e?.status ?? null;
     this.outcome = pollOutcome(this.lastStatus, this.misses, this.readsFailing);
@@ -514,6 +580,11 @@ export default class RunPanel extends Component<RunPanelAttrs> {
 
         if (data.run) {
           this.attrs.onprogress({ run: data.run, busy: true, stale: data.runIsStale });
+
+          if (this.notice(data.run)) {
+            m.redraw();
+            return;
+          }
 
           if (runIsOver(data.run)) {
             this.polling = false;
