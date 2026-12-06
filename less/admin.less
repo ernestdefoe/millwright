@@ -188,9 +188,12 @@
   font-size: 13px;
 }
 
+// Wraps rather than squeezing: a long state ("Flarum 2.1 refuses this version…")
+// took the whole row at 390px and the package name vanished.
 .Millwright-coreRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   gap: 6px 16px;
   align-items: baseline;
   padding: 9px @mw-pad;
@@ -203,13 +206,15 @@
 }
 
 .Millwright-corePkg {
+  flex: 0 1 auto;
+  min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12.5px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.Millwright-coreState { color: var(--muted-color); text-align: end; }
+.Millwright-coreState { flex: 1 1 16em; color: var(--muted-color); text-align: end; }
 .Millwright-coreChecking { font-style: italic; }
 
 // ── the row above the extension grid ─────────────────────────────────────────
