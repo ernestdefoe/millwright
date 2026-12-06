@@ -126,7 +126,7 @@ class HandOverFinishTest extends TestCase
         $steps = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/ComposerSteps.php');
 
         $this->assertMatchesRegularExpression('/\$this->refuseBrokenSubclasses\(\$plan\);\s*\$this->planner->editRequirements\(\);[\s\S]*Swapping::begin/', $steps);
-        $this->assertMatchesRegularExpression('/\$this->planner->startFromSaved\(\);[\s\S]{0,40}\$first = \$broken\[0\];[\s\S]*throw new RuntimeException/', $steps);
+        $this->assertMatchesRegularExpression('/\$this->planner->startFromSaved\(\);[\s\S]{0,40}\$first = \$broken\[0\];[\s\S]*throw new StoppedBeforeChange/', $steps);
     }
 
     /** Wired: the hand-over's swap step finishes the run before it returns. */

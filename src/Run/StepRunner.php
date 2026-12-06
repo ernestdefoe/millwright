@@ -282,7 +282,7 @@ class StepRunner
 
             return $run;
         } catch (Throwable $e) {
-            $where = $item === null ? "$phase (planning)" : "$phase → $item";
+            $where = $e instanceof StoppedBeforeChange ? StoppedBeforeChange::STEP : ($item === null ? "$phase (planning)" : "$phase → $item");
             $run = $run->failed($e->getMessage(), $where, $this->now(), $this->failedNote($where, $e->getMessage()));
             $this->store->save($run);
 

@@ -241,7 +241,12 @@ export default class CorePanel extends Component<CoreAttrs> {
           </div>
         ) : null}
         {blocked > 0 || overrides.length ? null : pending === 0 ? (
-          <div className="Millwright-coreClear">{app.translator.trans('ernestdefoe-millwright.admin.updater.core.clear', { version: p.target })}</div>
+          <div className="Millwright-coreClear">
+            {/* Beside the list above, "works" would contradict it: say only what the requirements say. */}
+            {subclasses.length
+              ? app.translator.trans('ernestdefoe-millwright.admin.updater.core.clear_with_subclasses', { version: p.target })
+              : app.translator.trans('ernestdefoe-millwright.admin.updater.core.clear', { version: p.target })}
+          </div>
         ) : null}
 
         {p.handOver ? (

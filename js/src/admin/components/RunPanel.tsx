@@ -248,7 +248,8 @@ export default class RunPanel extends Component<RunPanelAttrs> {
           </h3>
           {target && (done || failed || rolled) ? <div className="Millwright-runTarget">{target}</div> : null}
         </div>
-        {this.attrs.driver ? <span className="Millwright-driver">{this.attrs.driver}</span> : null}
+        {/* Who carries the run on: only while there is something to carry on. */}
+        {this.attrs.driver && !(done || failed || rolled) ? <span className="Millwright-driver">{this.attrs.driver}</span> : null}
       </div>
     );
   }
@@ -276,10 +277,15 @@ export default class RunPanel extends Component<RunPanelAttrs> {
 
   reason(run: Run, failed: boolean, rolled: boolean) {
     if (failed) {
+      // Stopped by a check before anything changed (StoppedBeforeChange): nothing to undo, and not "during" a step.
+      const beforeChange = run.errorStep === 'before-change';
+
       return (
         <div className="Millwright-error">
           <div className="Millwright-errorWhere">
-            {app.translator.trans('ernestdefoe-millwright.admin.run.failed_at', { step: whereLabel(run.errorStep) })}
+            {beforeChange
+              ? app.translator.trans('ernestdefoe-millwright.admin.run.stopped_before_change')
+              : app.translator.trans('ernestdefoe-millwright.admin.run.failed_at', { step: whereLabel(run.errorStep) })}
           </div>
           <pre className="Millwright-errorText">{run.error}</pre>
           {/*
@@ -288,11 +294,13 @@ export default class RunPanel extends Component<RunPanelAttrs> {
            * exactly as reversible as a complete one — and this is the moment
            * somebody most needs to know that.
            */}
-          <Button className="Button" disabled={this.rollingBack} onclick={() => this.rollback()}>
-            {this.rollingBack
-              ? app.translator.trans('ernestdefoe-millwright.admin.run.rolling_back')
-              : app.translator.trans('ernestdefoe-millwright.admin.run.roll_back')}
-          </Button>
+          {beforeChange ? null : (
+            <Button className="Button" disabled={this.rollingBack} onclick={() => this.rollback()}>
+              {this.rollingBack
+                ? app.translator.trans('ernestdefoe-millwright.admin.run.rolling_back')
+                : app.translator.trans('ernestdefoe-millwright.admin.run.roll_back')}
+            </Button>
+          )}
         </div>
       );
     }

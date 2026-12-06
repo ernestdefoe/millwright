@@ -69,6 +69,22 @@ class StepRunnerTest extends TestCase
         $this->assertSame(Run::DONE, $run->state, 'finished in the same call as the swap, without another request');
     }
 
+    /** A check that stops a run before it changes anything is recorded as such: the page then offers nothing to undo. */
+    public function test_a_stop_before_any_change_is_recorded_as_one(): void
+    {
+        [$runner, $steps] = $this->make(['plan' => [], 'fetch' => [], 'apply' => ['swap'], 'finalise' => []]);
+        $steps->stopOn = 'swap';
+        $runner->begin('r1');
+
+        do {
+            $run = $runner->step('r1');
+        } while (! $run->isFinished());
+
+        $this->assertSame(Run::FAILED, $run->state);
+        $this->assertSame(\ErnestDefoe\Millwright\Run\StoppedBeforeChange::STEP, $run->errorStep);
+        $this->assertStringStartsWith('Nothing was changed.', (string) $run->error);
+    }
+
     public function test_no_single_step_does_more_than_one_item(): void
     {
         // The whole reason this exists. If a step ever did two things, a host
@@ -275,6 +291,7 @@ class StepRunnerTest extends TestCase
         return new class($plan) implements Steps {
             public array $done = [];
             public ?string $explodeOn = null;
+            public ?string $stopOn = null;
 
             /** Item that is not finished yet, and how many more calls it needs. */
             public ?string $waitOn = null;
@@ -293,6 +310,10 @@ class StepRunnerTest extends TestCase
             {
                 if ($item === $this->explodeOn) {
                     throw new \RuntimeException("could not fetch $item");
+                }
+
+                if ($item === $this->stopOn) {
+                    throw new \ErnestDefoe\Millwright\Run\StoppedBeforeChange('Nothing was changed. acme/rtl would break.');
                 }
 
                 if ($item === $this->waitOn && $this->waitFor > 0) {

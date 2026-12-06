@@ -16,6 +16,7 @@ use ErnestDefoe\Millwright\Run\Drivers;
 use ErnestDefoe\Millwright\Run\Reverted;
 use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Run\Steps;
+use ErnestDefoe\Millwright\Run\StoppedBeforeChange;
 use Flarum\Extension\Extension;
 use GuzzleHttp\ClientInterface;
 use RuntimeException;
@@ -99,7 +100,7 @@ class ComposerSteps implements Steps
         $this->planner->startFromSaved();
         $first = $broken[0];
 
-        throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.subclass_broken', [
+        throw new StoppedBeforeChange($run->translator->trans('ernestdefoe-millwright.api.composer.subclass_broken', [
             'package' => $first['package'],
             'parent' => $first['parent'],
             'methods' => implode('(), ', $first['missing']).'()',

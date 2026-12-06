@@ -181,6 +181,7 @@ ernestdefoe-millwright:
           {count, plural, one {# extension has} other {# extensions have}} no release that works with Flarum {version}, so
           the upgrade would be refused. {count, plural, one {It is} other {They are}} listed below.
         clear: "Every installed extension has a release that works with Flarum {version}."
+        clear_with_subclasses: "Every installed extension has a release that allows Flarum {version}. The ones listed above are also checked when the update runs."
         updating_too: >-
           {count, plural, one {# extension will be updated at the same time, because its current version does} other {# extensions will be updated at the same time, because their current versions do}}
           not support the new Flarum.
@@ -282,6 +283,8 @@ ernestdefoe-millwright:
       dismiss: Dismiss
       reload_page: Reload the page
       # After a hand-over this page is Millwright's old code; the Extension Manager carries on (Ernest, dev, 2026-12-06).
+      # A check of the new Flarum stopped the run before anything changed (StoppedBeforeChange).
+      stopped_before_change: "It stopped while checking your extensions against the new Flarum, before changing anything."
       handed_over_title: "Update finished: Flarum's Extension Manager has taken over"
       handed_over: "Flarum is now {version}. Reload this page to manage extensions from the Extension Manager."
       open_extension_manager: Reload this page
