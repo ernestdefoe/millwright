@@ -123,7 +123,8 @@ class CoreUpgrade
                     $found[$name] = $constraint;
                 }
             } catch (\UnexpectedValueException) {
-                // A constraint Composer cannot read refuses nothing here; the resolve still applies it.
+                // Unreadable here: asked about rather than called ready, and the resolve still applies it.
+                $found[$name] = $constraint;
             }
         }
 
