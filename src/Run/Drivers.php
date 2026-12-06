@@ -23,6 +23,9 @@ use Psr\Log\LoggerInterface;
  */
 class Drivers
 {
+    /** The table Flarum core's database queue driver stores jobs in. */
+    public const FLARUM_QUEUE_TABLE = 'queue_jobs';
+
     public function __construct(
         protected TranslatorInterface $translator,
         protected QueueFactory $queue,
@@ -127,7 +130,8 @@ class Drivers
             }
 
             if ($queue instanceof DatabaseQueue) {
-                $table = (new \ReflectionProperty($queue, 'table'))->getValue($queue);
+                // The table Flarum's own database queue is built with (Queue\QueueServiceProvider).
+                $table = self::FLARUM_QUEUE_TABLE;
                 $rows = $queue->getDatabase()->table($table)->where('queue', $queue->getQueue(null))->get(['id', 'payload']);
                 $ids = $rows->filter(fn ($row) => self::isFor((string) $row->payload, $runId))->pluck('id')->all();
 

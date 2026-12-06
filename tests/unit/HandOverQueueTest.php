@@ -46,6 +46,28 @@ class HandOverQueueTest extends TestCase
         $this->assertSame([$mail, $other], $list->items);
     }
 
+    /** The same on Flarum's database queue (shared hosts that run a worker from cron). */
+    public function test_the_database_queue_is_cleared_the_same_way(): void
+    {
+        $db = new \Illuminate\Database\SQLiteConnection(new \PDO('sqlite::memory:'));
+        $db->getSchemaBuilder()->create(\ErnestDefoe\Millwright\Run\Drivers::FLARUM_QUEUE_TABLE, function ($t) {
+            $t->increments('id');
+            $t->string('queue');
+            $t->text('payload');
+        });
+        $table = $db->table(\ErnestDefoe\Millwright\Run\Drivers::FLARUM_QUEUE_TABLE);
+        foreach (['r1', 'r2', 'r1'] as $id) {
+            $table->insert(['queue' => 'default', 'payload' => json_encode(['data' => ['commandName' => StepJob::class, 'command' => serialize(new StepJob($id))]])]);
+        }
+        $factory = $this->createMock(\Illuminate\Contracts\Queue\Factory::class);
+        $factory->method('connection')->willReturn(new \Illuminate\Queue\DatabaseQueue($db, \ErnestDefoe\Millwright\Run\Drivers::FLARUM_QUEUE_TABLE));
+
+        $removed = (new \ErnestDefoe\Millwright\Run\Drivers(\ErnestDefoe\Millwright\Tests\unit\EnglishTranslator::make(), $factory, new \Psr\Log\NullLogger()))->forgetQueued('r1');
+
+        $this->assertSame(2, $removed);
+        $this->assertSame(1, $db->table(\ErnestDefoe\Millwright\Run\Drivers::FLARUM_QUEUE_TABLE)->count());
+    }
+
     /** Wired: the swap of a hand-over plan clears them before any file moves, with the Drivers the container builds. */
     public function test_the_hand_over_swap_clears_the_queue_before_the_files_move(): void
     {
