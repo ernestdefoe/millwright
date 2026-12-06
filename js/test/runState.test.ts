@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cardOffers,
   handOverDone,
+  handOverSwapGap,
   millwrightGone,
   dismissalApplies,
   hidesPage,
@@ -284,20 +285,35 @@ describe('stopping an update', () => {
  * failing to reach the forum, on an update that had worked.
  */
 describe('a hand-over to the Extension Manager', () => {
-  it('is done once the run is past the swap that removes Millwright', () => {
-    expect(handOverDone('v2.1.0-beta.3', { id: 'r', state: 'running', phase: 'finalise' })).toBe(true);
+  it('is done when the run is done, and not before: the page drives its finalise through the Extension Manager', () => {
     expect(handOverDone('v2.1.0-beta.3', { id: 'r', state: 'done', phase: 'finalise' })).toBe(true);
+    expect(handOverDone('v2.1.0-beta.3', { id: 'r', state: 'running', phase: 'finalise' })).toBe(false);
+    expect(handOverDone('v2.1.0-beta.3', { id: 'r', state: 'running', phase: 'fetch' })).toBe(false);
   });
 
-  it('is not done before the swap, and an ordinary update never is', () => {
-    expect(handOverDone('v2.1.0-beta.3', { id: 'r', state: 'running', phase: 'fetch' })).toBe(false);
-    expect(handOverDone('', { id: 'r', state: 'running', phase: 'finalise' })).toBe(false);
+  it('never applies to an ordinary update', () => {
+    expect(handOverDone('', { id: 'r', state: 'done', phase: 'finalise' })).toBe(false);
     expect(handOverDone(null, { id: 'r', state: 'done', phase: 'finalise' })).toBe(false);
   });
 
-  it('counts a Millwright-only route answering 404 as Millwright gone, only during a hand-over', () => {
-    expect(millwrightGone('v2.1.0-beta.3', 404)).toBe(true);
-    expect(millwrightGone('v2.1.0-beta.3', 500)).toBe(false);
-    expect(millwrightGone('', 404)).toBe(false);
+  it('counts Millwright as gone only on a 404 from its own route, after failures that keep coming, during a hand-over', () => {
+    expect(millwrightGone('v2.1.0-beta.3', 404, 3)).toBe(true);
+    expect(millwrightGone('v2.1.0-beta.3', 404, 1)).toBe(false);
+    expect(millwrightGone('v2.1.0-beta.3', 500, 5)).toBe(false);
+    expect(millwrightGone('', 404, 5)).toBe(false);
+  });
+});
+
+describe('the swap of a hand-over', () => {
+  it('reads failed polls in fetch or apply as the swap, for about 90 seconds', () => {
+    expect(handOverSwapGap('v2.1.0-beta.3', 'fetch', 0)).toBe(true);
+    expect(handOverSwapGap('v2.1.0-beta.3', 'apply', 59)).toBe(true);
+    expect(handOverSwapGap('v2.1.0-beta.3', 'apply', 60)).toBe(false);
+  });
+
+  it('is never used for an ordinary update, nor before or after the swap', () => {
+    expect(handOverSwapGap('', 'apply', 0)).toBe(false);
+    expect(handOverSwapGap('v2.1.0-beta.3', 'plan', 0)).toBe(false);
+    expect(handOverSwapGap('v2.1.0-beta.3', 'finalise', 0)).toBe(false);
   });
 });

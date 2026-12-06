@@ -99,18 +99,32 @@ export function shouldPoll(run: RunLike | null | undefined, polling: boolean): b
 }
 
 /**
- * Whether a run that hands over to Flarum's Extension Manager has got past the swap that removes
- * Millwright. Finalise (or done) only comes after that swap, so from there on this page is old code
- * talking to an Extension Manager: it says so and stops (Ernest, dev, 2026-12-06: it sat at
- * "Downloading 33 of 35", failing to reach the forum, on an update that had worked).
+ * Whether a hand-over to Flarum's Extension Manager has finished. After the swap this page keeps
+ * driving the run through the Extension Manager's /millwright/step (its finalise publishes the
+ * Extension Manager's own admin page, so nothing else can finish it), and once it is done it says
+ * the Extension Manager has taken over (Ernest, dev, 2026-12-06: it sat at "Downloading 33 of 35",
+ * failing to reach the forum, on an update that had worked).
  */
 export function handOverDone(handOver: string | null | undefined, run: RunLike | null | undefined): boolean {
-  return !!handOver && !!run && (run.phase === 'finalise' || run.state === 'done');
+  return !!handOver && !!run && run.state === 'done';
 }
 
-/** A Millwright-only route answering 404 during a hand-over: Millwright has been removed. */
-export function millwrightGone(handOver: string | null | undefined, status: number | null | undefined): boolean {
-  return !!handOver && status === 404;
+/**
+ * Polls that keep failing during a hand-over, while a Millwright-only route answers 404: Millwright
+ * has been removed and this page cannot help any more, so it says so and offers a reload.
+ */
+export function millwrightGone(handOver: string | null | undefined, status: number | null | undefined, misses: number): boolean {
+  return !!handOver && status === 404 && misses >= 3;
+}
+
+/**
+ * A failed poll during a hand-over's swap. Millwright's "being updated" answer leaves with Millwright and the
+ * Extension Manager's is not running yet, so for some seconds the forum answers with nothing usable. That is
+ * the swap, not a lost connection: up to about 90 seconds of it reads as "swapping files in" (rehearse21,
+ * 2026-12-06: four "failed to reach" in 15 seconds, then the run carried on).
+ */
+export function handOverSwapGap(handOver: string | null | undefined, phase: string | null | undefined, waits: number): boolean {
+  return !!handOver && (phase === 'fetch' || phase === 'apply') && waits < 60;
 }
 
 export type PollAction = 'drive' | 'watch' | 'pause';

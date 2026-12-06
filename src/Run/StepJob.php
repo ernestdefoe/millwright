@@ -4,9 +4,7 @@ namespace ErnestDefoe\Millwright\Run;
 
 use Flarum\Locale\TranslatorInterface;
 use Flarum\Queue\AbstractJob;
-use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Queue\Queue;
-use Illuminate\Queue\Queue as QueueBase;
 
 /**
  * Turns the handle from a queue worker, where a forum has one.
@@ -65,18 +63,20 @@ class StepJob extends AbstractJob
         parent::__construct();
     }
 
-    /** Flarum's Extension Manager's own step job: the same shape as this one (AbstractJob, `runId`). */
-    public const EXTENSION_MANAGER_JOB = 'Flarum\\ExtensionManager\\Run\\StepJob';
-
-    public function handle(StepRunner $runner, RunStore $store, Queue $queue, Cache $cache): void
+    public function handle(StepRunner $runner, RunStore $store, Queue $queue): void
     {
         $until = time() + self::BUDGET_SECONDS;
 
         do {
-            // Checked before every turn: a page request may have done the swap while this job slept.
+            /*
+             * Checked before every turn: a page request may have done the swap
+             * while this job slept. After a hand-over this process runs code no
+             * longer on disk, and finalise is the Extension Manager's, driven by
+             * the admin page as after any swap (FreshCode). So it stops, and
+             * queues nothing: a Millwright job taken by a worker started after
+             * the swap fails as an "incomplete class" (dev, 2026-12-06).
+             */
             if ($this->handedOver()) {
-                $this->handOn($queue, $cache);
-
                 return;
             }
 
@@ -117,13 +117,9 @@ class StepJob extends AbstractJob
 
         // Out of budget with work left. Hand on to a fresh job rather than
         // running past a worker timeout and being killed mid-item.
-        if ($this->handedOver()) {
-            $this->handOn($queue, $cache);
-
-            return;
+        if (! $this->handedOver()) {
+            $queue->push(new self($this->runId));
         }
-
-        $queue->push(new self($this->runId));
     }
 
     /**
@@ -136,39 +132,6 @@ class StepJob extends AbstractJob
     protected function handedOver(): bool
     {
         return ! is_file(__FILE__);
-    }
-
-    /**
-     * Pass the run to the Extension Manager's worker, and never queue a job of
-     * this class again: one would fail as an "incomplete class" in any worker
-     * started after the swap, and the run would sit unfinished (dev,
-     * 2026-12-06: two such jobs, and the run stuck in finalise).
-     *
-     * Workers keep the autoloader they started with, which has neither
-     * Millwright (gone) nor the Extension Manager (new), so they are asked to
-     * restart after their current job, as `queue:restart` does. The job queued
-     * here is this job's own payload with the Extension Manager's class name:
-     * the two have the same shape, and its class cannot be loaded in this
-     * process to build it.
-     */
-    protected function handOn(Queue $queue, Cache $cache): void
-    {
-        $cache->forever('illuminate:queue:restart', time());
-
-        // Laravel builds the payload (uuid, timeout, tries) as for any push; only the class name changes.
-        if (! $queue instanceof QueueBase) {
-            return;
-        }
-
-        $payload = json_decode((string) (new \ReflectionMethod($queue, 'createPayload'))->invoke($queue, new self($this->runId), ''), true);
-        $from = 'O:'.strlen(self::class).':"'.self::class.'"';
-        $to = 'O:'.strlen(self::EXTENSION_MANAGER_JOB).':"'.self::EXTENSION_MANAGER_JOB.'"';
-
-        $payload['displayName'] = self::EXTENSION_MANAGER_JOB;
-        $payload['data']['commandName'] = self::EXTENSION_MANAGER_JOB;
-        $payload['data']['command'] = str_replace($from, $to, (string) $payload['data']['command']);
-
-        $queue->pushRaw((string) json_encode($payload));
     }
 
     /**

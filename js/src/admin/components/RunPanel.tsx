@@ -1,7 +1,7 @@
 import app from 'flarum/admin/app';
 import apiUrl from '../apiUrl';
 import { alertError, errorPayload } from '../errors';
-import { canStop, handOverDone, isSwappingAnswer, millwrightGone, pollOutcome, runIsOver, shouldPoll } from '../runState';
+import { canStop, handOverDone, handOverSwapGap, isSwappingAnswer, millwrightGone, pollOutcome, runIsOver, shouldPoll } from '../runState';
 import { confirmStop, stopRun } from '../stopRun';
 import type { RollbackPayload, Run, StatePayload, StepPayload } from '../types';
 import Component, { type ComponentAttrs } from 'flarum/common/Component';
@@ -96,6 +96,9 @@ export default class RunPanel extends Component<RunPanelAttrs> {
   private handedOver = false;
   /** Set while one failure is being checked against the hand-over, so it is asked once per failure. */
   private probed = false;
+  /** The phase of the last answer, and how many failures in a row a hand-over's swap has accounted for. */
+  private lastPhase: string | null = null;
+  private swapWaits = 0;
 
   oncreate(vnode: Mithril.VnodeDOM<RunPanelAttrs, this>) {
     super.oncreate(vnode);
@@ -127,6 +130,8 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       this.swapping = false;
       this.handOver = null;
       this.handedOver = false;
+      this.lastPhase = null;
+      this.swapWaits = 0;
     }
 
     this.notice(run);
@@ -139,6 +144,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
   /** Keeps the hand-over target, and stops the loop once the swap that removes Millwright is behind the run. */
   private notice(run: Run | null | undefined): boolean {
     if (run?.handOver) this.handOver = run.handOver;
+    if (run?.phase) this.lastPhase = run.phase;
 
     if (!this.handedOver && handOverDone(this.handOver, run)) {
       this.handedOver = true;
@@ -500,6 +506,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       })
       .then((data) => {
         this.misses = 0;
+        this.swapWaits = 0;
         this.swapping = false;
         this.attrs.onprogress(data);
 
@@ -522,7 +529,10 @@ export default class RunPanel extends Component<RunPanelAttrs> {
 
   /** A failed poll is never a failed update: the run's state is on disk, and the next call picks up from it. */
   private missed(e: RequestError) {
-    if (isSwappingAnswer(e?.status ?? null, errorPayload(e), e?.xhr?.getResponseHeader('X-Millwright') ?? null)) {
+    if (
+      isSwappingAnswer(e?.status ?? null, errorPayload(e), e?.xhr?.getResponseHeader('X-Millwright') ?? null) ||
+      handOverSwapGap(this.handOver, this.lastPhase, this.swapWaits++)
+    ) {
       this.swapping = true;
       m.redraw();
       setTimeout(() => this.tick(), 1500);
@@ -531,14 +541,14 @@ export default class RunPanel extends Component<RunPanelAttrs> {
 
     this.swapping = false;
 
-    // During a hand-over a failure may mean Millwright is gone: ask a route only Millwright has.
-    if (this.handOver && !this.probed) {
+    // During a hand-over, failures that keep coming may mean Millwright is gone: ask a route only Millwright has.
+    if (this.handOver && this.misses >= 2 && !this.probed) {
       this.probed = true;
       app
         .request({ method: 'GET', url: apiUrl() + '/millwright/config', errorHandler: () => {} })
         .then(() => this.missed(e))
         .catch((p: RequestError) => {
-          if (millwrightGone(this.handOver, p?.status)) {
+          if (millwrightGone(this.handOver, p?.status, this.misses + 1)) {
             this.handedOver = true;
             this.polling = false;
             m.redraw();
