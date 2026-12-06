@@ -331,6 +331,8 @@ export default class MillwrightPage extends ExtensionPage<MillwrightPageAttrs> {
      */
     const installed = run?.state === 'done' && run.mode === 'install' && (run.packages || []).length === 1 ? run.packages[0] : null;
     if (!run || !['done', 'rolled-back'].includes(run.state) || (!reloads && !installed)) return;
+    // Not after a finished hand-over (Millwright's page left with it); a put-back hand-over reloads as before.
+    if (run.handOver && run.state === 'done') return;
 
     const key = 'millwright.reloaded.' + run.id + '.' + run.state;
 
@@ -375,6 +377,11 @@ export default class MillwrightPage extends ExtensionPage<MillwrightPageAttrs> {
         }}
         ondone={(run: Run | null) => {
           this.run = run;
+          // A hand-over removed Millwright: its page is gone, so no reload onto it; the panel's own button goes on.
+          if (run?.handOver && run.state === 'done') {
+            this.handedOver = true;
+            return;
+          }
           // Versions on the cards are stale the moment an update lands.
           this.load();
           this.reloadIfSelf(run);
