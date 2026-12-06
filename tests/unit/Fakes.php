@@ -69,17 +69,17 @@ class Fakes
      * migrator and extension manager are inert: a test that reaches them is a
      * test that needs a real forum, and should build one.
      */
-    public static function forum(?ConnectionInterface $db = null): Forum
+    public static function forum(?ConnectionInterface $db = null, ?\Flarum\Settings\SettingsRepositoryInterface $settings = null, ?ExtensionManager $extensions = null): Forum
     {
         $db ??= self::db();
 
         return new Forum(
             $db,
             (new ReflectionClass(Migrator::class))->newInstanceWithoutConstructor(),
-            (new ReflectionClass(ExtensionManager::class))->newInstanceWithoutConstructor(),
+            $extensions ?? (new ReflectionClass(ExtensionManager::class))->newInstanceWithoutConstructor(),
             new \Psr\Log\NullLogger(),
             new \Illuminate\Container\Container(),
-            new \Flarum\Settings\DatabaseSettingsRepository($db)
+            $settings ?? new \Flarum\Settings\DatabaseSettingsRepository($db)
         );
     }
 

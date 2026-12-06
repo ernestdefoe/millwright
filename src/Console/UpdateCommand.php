@@ -450,13 +450,21 @@ class UpdateCommand extends AbstractCommand
         }
 
         if ($run->state === Run::ROLLBACK) {
+            // The run's message says whether the site answers again, checked over HTTP.
             $this->error("Rolled back at {$run->errorStep}: {$run->error}");
-            $this->error('The site is as it was before this started.');
 
             return 1;
         }
 
         $this->error("Failed at {$run->errorStep}: {$run->error}");
+
+        // Working out what changes touches neither vendor/ nor the database.
+        if (str_starts_with((string) $run->errorStep, 'plan')) {
+            $this->error('Nothing was changed. Fix the cause and run this again.');
+
+            return 1;
+        }
+
         $this->error("Nothing was rolled back automatically. Roll {$run->id} back from the Millwright screen, "
             .'or fix the cause and run this again.');
 

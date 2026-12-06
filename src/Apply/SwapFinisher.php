@@ -36,19 +36,23 @@ class SwapFinisher
     }
 
     /**
-     * Loads, before anything is swapped, the classes registration and the core
-     * bridge use in the same process afterwards: a run that replaces Millwright
-     * itself must not run half old, half new code.
+     * Loads every Millwright class before anything is swapped. Registration,
+     * the core bridge, Restore and whatever a failure reaches all run in this
+     * process afterwards, and a run that replaces or removes Millwright (the
+     * hand-over to Flarum's Extension Manager) has moved these files away by
+     * then: a hand-kept list missed Work\FlarumCommand and the whole update
+     * failed at its database step (2.1.0-beta.3 rehearsal, 2026-12-05).
      */
     public static function preload(): void
     {
-        foreach ([
-            self::class, Swapper::class, Registrar::class, \ErnestDefoe\Millwright\Work\InstalledRecord::class, \ErnestDefoe\Millwright\Work\ComposerRunner::class,
-            \ErnestDefoe\Millwright\Work\InProcess::class, \ErnestDefoe\Millwright\Work\AutoloadFiles::class, \ErnestDefoe\Millwright\Work\MigrationLedger::class,
-            \ErnestDefoe\Millwright\Host\FlarumUpdater::class, \ErnestDefoe\Millwright\Host\CoreVersion::class, \ErnestDefoe\Millwright\Host\Opcache::class,
-            Reverted::class, Restore::class, Rollback::class, Tree::class, Journal::class, Swapping::class, Change::class,
-        ] as $class) {
-            class_exists($class);
+        $src = dirname(__DIR__);
+        $prefix = 'ErnestDefoe\\Millwright\\';
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($src, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() === 'php') {
+                $name = $prefix.str_replace('/', '\\', substr($file->getPathname(), strlen($src) + 1, -4));
+                class_exists($name) || interface_exists($name) || trait_exists($name) || enum_exists($name);
+            }
         }
     }
 
@@ -100,6 +104,14 @@ class SwapFinisher
     {
         // Registered means every package is in place and the entries rebuilt: swapping
         // again would only withdraw the autoload.files entries the rebuild wrote.
+        if (! $this->registrar->isRegistered()) {
+            try {
+                AutoloaderCopy::take($this->vendorDir, $this->workDir);
+            } catch (\RuntimeException $e) {
+                throw new \RuntimeException($this->translator->trans('ernestdefoe-millwright.api.fs.write_failed', ['path' => $e->getMessage()]), 0, $e);
+            }
+        }
+
         $result = $this->registrar->isRegistered()
             ? ['swapped' => 0, 'prunedFiles' => false]
             : $this->swapper->swapAll($plan);
@@ -125,7 +137,16 @@ class SwapFinisher
     {
         Swapping::back($this->translator, $this->vendorDir);
         $undone = $this->rollback->run();
-        $this->registrar->rebuild();
+
+        try {
+            $this->registrar->rebuild();
+        } catch (Throwable $e) {
+            // The restored tree is the one the copy describes.
+            if (! AutoloaderCopy::putBack($this->vendorDir, $this->workDir)) {
+                throw $e;
+            }
+        }
+
         $this->mark(self::PUT_BACK);
         $this->reopen();
 

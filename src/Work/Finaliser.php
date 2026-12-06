@@ -69,7 +69,8 @@ class Finaliser
     public function bridgeCore(): string
     {
         $run = $this->run;
-        (new MigrationLedger($run->translator, $run->workDir))->before($run->forum);
+        $ledger = new MigrationLedger($run->translator, $run->workDir);
+        $ledger->before($run->forum);
         $was = $run->forum->recordedVersion();
 
         /*
@@ -90,6 +91,15 @@ class Finaliser
             throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.fs.write_failed', ['path' => $flag]));
         }
 
+        /*
+         * Flarum 2.1's migrate re-saves extensions_enabled without any extension
+         * whose files are missing, and a swap that removes Millwright has moved
+         * its files away by then. Put back as it was if the database step
+         * fails, before Restore runs Millwright's own commands (2.1.0-beta.3
+         * rehearsal: the put-back left Millwright disabled).
+         */
+        $enabledBefore = $run->forum->settings->get('extensions_enabled');
+
         try {
             $now = $this->migrateCore();
 
@@ -99,18 +109,38 @@ class Finaliser
 
             return $run->translator->trans('ernestdefoe-millwright.api.composer.core_moved', ['from' => $was, 'to' => $now]);
         } catch (Throwable $e) {
+            /*
+             * What migrate did run before it failed, recorded while the new
+             * files (and their down steps) are still in place: without it
+             * Restore reverses nothing and the old core runs on a partly
+             * migrated database (2.1.0-beta.3 rehearsal: 3 core migrations left).
+             */
+            $unrecorded = '';
+
+            try {
+                $ledger->after($run->forum->db, $run->forum->extensions, $run->vendorPath, $run->forum->log);
+            } catch (Throwable $t) {
+                // Restore still puts the files and the recorded version back; the admin is told what it could not reverse.
+                $unrecorded = ' '.$run->translator->trans('ernestdefoe-millwright.api.composer.migrations_unrecorded', ['error' => $t->getMessage()]);
+            }
+
             // Before Restore moves anything: a cut-off restore is resumed backwards.
             Swapping::back($run->translator, $run->vendor());
+
+            if (is_string($enabledBefore)) {
+                $run->forum->settings->set('extensions_enabled', $enabledBefore);
+            }
+
             $restore = $run->restore();
 
             if ($restore === null || ! $restore->possible()) {
-                throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed', ['error' => $e->getMessage()]));
+                throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed', ['error' => $e->getMessage()]).$unrecorded);
             }
 
             $done = $restore->run();
 
             throw new Reverted(
-                $run->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed_undone', ['error' => $e->getMessage()]).($done['note'] !== null ? ' '.$done['note'] : ''),
+                $run->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed_undone', ['error' => $e->getMessage()]).($done['note'] !== null ? ' '.$done['note'] : '').$unrecorded,
                 $done['undone']
             );
         }

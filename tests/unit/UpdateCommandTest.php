@@ -390,6 +390,18 @@ class UpdateCommandTest extends TestCase
         $this->assertStringContainsString('the disk filled up', $tester->getDisplay());
     }
 
+    /** A plan that fails changed nothing, so the command does not send anybody to roll it back. */
+    public function test_a_run_that_failed_while_planning_says_nothing_was_changed(): void
+    {
+        $this->site(require: ['a/thing' => '^1.0'], installed: ['a/thing' => '1.0.0']);
+
+        $tester = $this->runCommand(['packages' => ['a/thing']], ['plan' => ['work out the change']], failOn: 'plan:work out the change');
+
+        $this->assertSame(1, $tester->getStatusCode());
+        $this->assertStringContainsString('Nothing was changed.', $tester->getDisplay());
+        $this->assertStringNotContainsString('Roll ', $tester->getDisplay());
+    }
+
     /**
      * Nothing to do is not a failure. This is the shape somebody puts in a
      * nightly script, and it must not page them for being up to date.

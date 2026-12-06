@@ -244,6 +244,40 @@ class SiteCheck
         }
     }
 
+    /**
+     * Whether the forum answers after an automatic put-back, said in the run's
+     * own message: "put back" is not "as it was" until / and /api answer (the
+     * 2.1.0-beta.3 rehearsal put every file back and still served 500s).
+     */
+    public function afterPutBack(): string
+    {
+        $t = $this->run->translator;
+        $this->dropStaleCode();
+
+        if ($this->run->siteUrl === '') {
+            return $t->trans('ernestdefoe-millwright.api.composer.put_back_unchecked', ['steps' => $this->recoverySteps()]);
+        }
+
+        foreach (['', 'api'] as $path) {
+            $answer = (new SiteHealth($t, $this->http, $this->run->siteUrl.$path))->check();
+
+            if (! $answer['ok']) {
+                return $t->trans('ernestdefoe-millwright.api.composer.put_back_not_answering', ['url' => $this->run->siteUrl.$path, 'why' => $answer['why'], 'steps' => $this->recoverySteps()]);
+            }
+        }
+
+        return $t->trans('ernestdefoe-millwright.api.composer.put_back_answering');
+    }
+
+    protected function recoverySteps(): string
+    {
+        $saved = $this->run->workDir.'/composer.json.before';
+
+        return is_file($saved)
+            ? $this->run->translator->trans('ernestdefoe-millwright.api.composer.recovery_steps_saved', ['saved' => $saved])
+            : $this->run->translator->trans('ernestdefoe-millwright.api.composer.recovery_steps');
+    }
+
     protected function health(): ?SiteHealth
     {
         return $this->run->siteUrl === '' ? null : new SiteHealth($this->run->translator, $this->http, $this->run->siteUrl);

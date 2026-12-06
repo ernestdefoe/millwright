@@ -10,6 +10,7 @@ use ErnestDefoe\Millwright\Apply\Swapping;
 use ErnestDefoe\Millwright\Host\Opcache;
 use ErnestDefoe\Millwright\Host\StorageDir;
 use ErnestDefoe\Millwright\Plan\Change;
+use ErnestDefoe\Millwright\Plan\HandOver;
 use ErnestDefoe\Millwright\Run\Reverted;
 use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Run\Steps;
@@ -152,7 +153,11 @@ class ComposerSteps implements Steps
             Opcache::requestWebReset($run->storagePath);
         }
 
-        $result = $finisher->finishOrPutBack($plan, $this->movesCore($plan) ? fn () => $this->finaliser->bridgeCore() : null);
+        try {
+            $result = $finisher->finishOrPutBack($plan, $this->beforeReopen($plan));
+        } catch (Reverted $e) {
+            throw new Reverted($e->getMessage().' '.$this->site->afterPutBack(), $e->undone);
+        }
 
         $notes = [$run->translator->trans('ernestdefoe-millwright.api.composer.swapped', ['count' => count($plan)])];
 
@@ -183,6 +188,36 @@ class ComposerSteps implements Steps
             $run->workDir,
             fn () => $this->site->dropStaleCode(),
         );
+    }
+
+    /**
+     * What has to happen after the rebuild and before the forum reopens: the
+     * core database bridge, and the hand-over to Flarum's Extension Manager.
+     *
+     * @param list<Change> $plan
+     * @return \Closure():string|null
+     */
+    protected function beforeReopen(array $plan): ?\Closure
+    {
+        $core = $this->movesCore($plan);
+        $handOver = HandOver::applies($plan);
+
+        if (! $core && ! $handOver) {
+            return null;
+        }
+
+        return function () use ($core, $handOver): string {
+            $notes = $core ? [$this->finaliser->bridgeCore()] : [];
+
+            if ($handOver) {
+                $settings = $this->run->forum->settings;
+                $enabled = json_decode((string) $settings->get('extensions_enabled', '[]'), true);
+                $settings->set('extensions_enabled', json_encode(HandOver::enabled(is_array($enabled) ? array_values($enabled) : [])));
+                $notes[] = $this->run->translator->trans('ernestdefoe-millwright.api.composer.handed_over');
+            }
+
+            return implode('. ', $notes);
+        };
     }
 
     /** @param list<Change> $plan */
