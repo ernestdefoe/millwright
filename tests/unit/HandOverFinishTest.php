@@ -68,7 +68,7 @@ class HandOverFinishTest extends TestCase
         $run->forum->container->instance(Paths::class, new Paths(['base' => $p, 'public' => "$p/public", 'storage' => "$p/storage", 'vendor' => "$p/vendor"]));
         $run->forum->container->instance(Cache::class, $cache);
 
-        $finish = new class ($run, new Client()) extends HandOverFinish {
+        $finish = new class($run, new Client()) extends HandOverFinish {
             public bool $migrated = false;
 
             protected function migrateThroughUpdater(): void
