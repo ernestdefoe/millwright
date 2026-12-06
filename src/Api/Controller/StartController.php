@@ -8,12 +8,15 @@ use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Host\Capability;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Host\Web;
+use ErnestDefoe\Millwright\Plan\CoreUpgrade;
+use ErnestDefoe\Millwright\Plan\HandOver;
 use ErnestDefoe\Millwright\Plan\Nightly;
 use ErnestDefoe\Millwright\Plan\PackageName;
 use ErnestDefoe\Millwright\Plan\Repin;
 use ErnestDefoe\Millwright\Run\Drivers;
 use ErnestDefoe\Millwright\Run\RunStore;
 use ErnestDefoe\Millwright\Run\Starter;
+use ErnestDefoe\Millwright\Work\UpdateCheck;
 use Flarum\Extension\ExtensionManager;
 use Flarum\Foundation\Application;
 use Flarum\Foundation\Paths;
@@ -48,6 +51,7 @@ class StartController implements RequestHandlerInterface
         protected Web $web,
         protected Capability $capability,
         protected Repin $repin,
+        protected UpdateCheck $updates,
     ) {
     }
 
@@ -150,11 +154,18 @@ class StartController implements RequestHandlerInterface
 
         $this->refuseWhatCannotRun($packages, $mode);
 
+        $handOver = '';
+
+        if ($nightly === null && $mode === 'update' && in_array('flarum/core', $packages, true)) {
+            [$packages, $handOver] = $this->coreUpdate($packages, $body);
+        }
+
         $run = $this->starter->start(
             $packages,
             $nightly !== null ? 'update' : $mode,
             fn () => $nightly ?? $this->repinFor($packages, $body, $mode),
-            filter_var(Arr::get($body, 'allowPrereleases', false), FILTER_VALIDATE_BOOL)
+            filter_var(Arr::get($body, 'allowPrereleases', false), FILTER_VALIDATE_BOOL),
+            $handOver
         );
 
         // A worker if there is one; the page keeps polling either way.
@@ -197,6 +208,39 @@ class StartController implements RequestHandlerInterface
         if ($this->capability->resolveTier() === Capability::NONE) {
             throw new RefusedException($this->translator->trans('ernestdefoe-millwright.api.start.not_enough_memory'), 'not_enough_memory');
         }
+    }
+
+    /**
+     * "Update Flarum": what the new core refuses comes along in the same
+     * resolve, and from 2.1 the hand-over to Flarum's Extension Manager too,
+     * when the admin said yes to it.
+     *
+     * As with pins, the browser only asks WHETHER to hand over. The version is
+     * the one this site's own update check offered, and what the new core
+     * refuses is read from that check, never from the request.
+     *
+     * @param list<string> $packages
+     * @param array<string,mixed> $body
+     * @return array{0: list<string>, 1: string} the packages, and the hand-over target or ''
+     */
+    protected function coreUpdate(array $packages, array $body): array
+    {
+        $lockPath = $this->paths->base.'/composer.lock';
+        $core = $this->updates->current($lockPath)['updates']['flarum/core'] ?? null;
+        $target = is_array($core) ? (string) ($core['to'] ?? '') : '';
+
+        if ($target === '') {
+            return [$packages, ''];
+        }
+
+        $lock = array_values((array) (StateFile::read($lockPath)['packages'] ?? []));
+        $packages = array_values(array_unique(array_merge($packages, array_keys(CoreUpgrade::conflicting($lock, (array) ($core['conflict'] ?? []))))));
+
+        if (! filter_var(Arr::get($body, 'handOver', false), FILTER_VALIDATE_BOOL) || ! HandOver::due($lock, $target)) {
+            return [$packages, ''];
+        }
+
+        return [array_values(array_unique(array_merge($packages, [HandOver::EXTENSION_MANAGER, HandOver::MILLWRIGHT]))), $target];
     }
 
     /**

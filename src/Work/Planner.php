@@ -6,6 +6,7 @@ use ErnestDefoe\Millwright\Apply\Tree;
 use ErnestDefoe\Millwright\Config\JsonFile;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Plan\Change;
+use ErnestDefoe\Millwright\Plan\HandOver;
 use ErnestDefoe\Millwright\Plan\LockDiff;
 use ErnestDefoe\Millwright\Plan\LockedPrereleases;
 use ErnestDefoe\Millwright\Plan\PackageName;
@@ -401,7 +402,34 @@ class Planner
      */
     public function editRequirements(): array
     {
-        return array_merge($this->raisePins(), $this->allowPrereleases());
+        return array_merge($this->raisePins(), $this->allowPrereleases(), $this->handOver());
+    }
+
+    /**
+     * Require Flarum's Extension Manager and remove Millwright, in the resolve
+     * that updates Flarum to 2.1 or newer, when the admin agreed to it.
+     *
+     * @return list<string>
+     */
+    protected function handOver(): array
+    {
+        $run = $this->run;
+
+        if ($run->handOver === '' || $run->mode !== 'update') {
+            return [];
+        }
+
+        $file = new JsonFile($run->translator, $run->installPath.'/composer.json');
+        $json = $file->read();
+        $edited = HandOver::edit($json, $run->handOver);
+
+        if ($edited === $json) {
+            return [];
+        }
+
+        $file->write($edited);
+
+        return [$run->translator->trans('ernestdefoe-millwright.api.composer.hand_over_planned', ['constraint' => (string) $edited['require'][HandOver::EXTENSION_MANAGER]])];
     }
 
     /**

@@ -192,6 +192,14 @@ ernestdefoe-millwright:
         row_blocked: "no release for this Flarum — asks for {requires}"
         row_updating: "will update to {version}"
         row_unknown: could not be checked
+        row_conflict: "Flarum {version} refuses this version ({conflict})"
+        hand_over: >-
+          From Flarum {version}, Flarum's own Extension Manager takes over from Millwright. This update installs it,
+          enables it in Millwright's place and removes Millwright, and the Extension Manager finishes the update.
+          If the update fails, Millwright and the old Flarum are put back.
+        hand_over_confirm: >-
+          Update Flarum to {version}, and hand over from Millwright to Flarum's Extension Manager? Millwright is
+          removed by this update, and from then on extensions are managed from the Extension Manager's page.
         nightly:
           title: Nightly build.
           help: >-
@@ -624,6 +632,7 @@ ernestdefoe-millwright:
       swapped: "{count, plural, one {# package} other {# packages}} put in place"
       put_back_answering: "Everything was put back, and the forum answers again."
       handed_over: "Flarum's Extension Manager is enabled in Millwright's place, and carries this update on"
+      hand_over_planned: "Flarum's Extension Manager required ({constraint}) and Millwright removed, to hand over"
       put_back_not_answering: "Everything was put back, but {url} does not answer ({why}). {steps}"
       put_back_unchecked: "Everything was put back, but this forum's address is not known here, so whether it answers could not be checked. If it does not: {steps}"
       recovery_steps: "To recover over SSH, in the forum's folder: run \"composer install\", then restart PHP."

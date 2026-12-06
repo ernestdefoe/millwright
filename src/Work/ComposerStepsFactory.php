@@ -119,7 +119,8 @@ class ComposerStepsFactory implements StepsFactory
             $this->paths->storage,
             $this->siteUrl(),
             $workDir->repin(),
-            $workDir->allow()
+            $workDir->allow(),
+            $workDir->handOver()
         );
 
         return ComposerSteps::for(

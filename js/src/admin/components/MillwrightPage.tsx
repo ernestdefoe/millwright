@@ -415,8 +415,8 @@ export default class MillwrightPage extends ExtensionPage<MillwrightPageAttrs> {
           {this.starting
             ? app.translator.trans('ernestdefoe-millwright.admin.updater.starting')
             : names.length === 1
-            ? app.translator.trans('ernestdefoe-millwright.admin.extensions.update_one', { name: updatable[0].name })
-            : app.translator.trans('ernestdefoe-millwright.admin.updater.run_global_update', { count: names.length })}
+              ? app.translator.trans('ernestdefoe-millwright.admin.extensions.update_one', { name: updatable[0].name })
+              : app.translator.trans('ernestdefoe-millwright.admin.updater.run_global_update', { count: names.length })}
         </Button>
       </div>
     );
@@ -473,7 +473,7 @@ export default class MillwrightPage extends ExtensionPage<MillwrightPageAttrs> {
    *        and exits 0, so a run in the wrong mode would pass every phase,
    *        change nothing, and report success.
    */
-  start(packages: string[], mode: RunMode = 'update', repin = false, nightly = false, allowPrereleases = false) {
+  start(packages: string[], mode: RunMode = 'update', repin = false, nightly = false, allowPrereleases = false, handOver = false) {
     this.starting = true;
     this.rollbackNote = null;
     m.redraw();
@@ -482,12 +482,12 @@ export default class MillwrightPage extends ExtensionPage<MillwrightPageAttrs> {
       .request<StartPayload>({
         method: 'POST',
         url: apiUrl() + '/millwright/update',
-        body: { packages, mode, repin, nightly, allowPrereleases },
+        body: { packages, mode, repin, nightly, allowPrereleases, handOver },
         /*
          * The server's own words, never a paraphrase: every refusal names the
          * situation. Installed betas are a question instead (prereleaseQuestion).
          */
-        errorHandler: startRefused(() => this.start(packages, mode, repin, nightly, true)),
+        errorHandler: startRefused(() => this.start(packages, mode, repin, nightly, true, handOver)),
       })
       .then((data) => {
         this.starting = false;
@@ -547,7 +547,7 @@ export default class MillwrightPage extends ExtensionPage<MillwrightPageAttrs> {
       <CorePanel
         starting={this.starting}
         checkedAt={this.updates?.checkedAt ?? null}
-        onbegin={(pkgs: string[]) => this.start(pkgs)}
+        onbegin={(pkgs: string[], handOver: boolean) => this.start(pkgs, 'update', false, false, false, handOver)}
         onnightly={() => this.start(['flarum/core'], 'update', false, true)}
       />,
       this.updateAll(),

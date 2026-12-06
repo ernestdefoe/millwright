@@ -47,10 +47,20 @@ class UpdateCheck
     protected array $coreRequires = [];
 
     /**
-     * Saved with each check. A check saved before its updates were held to the
-     * installed core counts as stale, so the scheduler replaces it at once.
+     * Each flarum/core version's `conflict`: the installed packages it refuses,
+     * which "Update Flarum" must move in the same resolve (2.1 refuses fof/pwa
+     * below 2.1.0, and the update failed at its plan step without it).
+     *
+     * @var array<string,array<string,string>> version => package => constraint
      */
-    public const RULES = 2;
+    protected array $coreConflicts = [];
+
+    /**
+     * Saved with each check. A check saved before its updates were held to the
+     * installed core, or before core's conflicts were kept, counts as stale, so
+     * the scheduler replaces it at once.
+     */
+    public const RULES = 3;
 
     /** The forum's stability rules; null until forRoot(), and then nothing is filtered. */
     protected ?StabilityRule $stability = null;
@@ -214,10 +224,11 @@ class UpdateCheck
      * check can be held against the core installed when it is read. Its
      * release notes answer "what does this update give me?" (ClaudiusH,
      * 2026-10-09): a link to the release, never a guess, absent when the
-     * package is not on GitHub.
+     * package is not on GitHub. For Flarum itself, the packages the new
+     * version refuses (`conflict`), which "Update Flarum" moves with it.
      *
      * @param callable(string):array<string,string>|null $notesFor
-     * @return array<string,string>
+     * @return array<string,string|array<string,string>>
      */
     protected function offer(string $name, string $from, string $to, ?callable $notesFor): array
     {
@@ -225,6 +236,10 @@ class UpdateCheck
 
         if (isset($this->coreRequires[$name][$to])) {
             $update['core'] = $this->coreRequires[$name][$to];
+        }
+
+        if ($name === 'flarum/core' && ($this->coreConflicts[$to] ?? []) !== []) {
+            $update['conflict'] = $this->coreConflicts[$to];
         }
 
         $notes = $this->releaseNotes[$name][$to] ?? ($notesFor ? ($notesFor($name)[$to] ?? null) : null);
@@ -509,9 +524,13 @@ class UpdateCheck
      */
     public function remember(string $name, array $entries): array
     {
-        [$list, $notes, $core] = self::readP2($entries);
+        [$list, $notes, $core, $conflicts] = self::readP2($entries);
         $this->releaseNotes[$name] = $notes;
         $this->coreRequires[$name] = $core;
+
+        if ($name === 'flarum/core') {
+            $this->coreConflicts = $conflicts;
+        }
 
         return $list;
     }
@@ -529,14 +548,15 @@ class UpdateCheck
      * name Packagist read from the repository.
      *
      * @param list<array<string,mixed>> $entries
-     * @return array{0: list<string>, 1: array<string,string>, 2: array<string,string>} versions, release
-     *         links, and each version's flarum/core requirement
+     * @return array{0: list<string>, 1: array<string,string>, 2: array<string,string>, 3: array<string,array<string,string>>}
+     *         versions, release links, each version's flarum/core requirement, and each version's conflicts
      */
     public static function readP2(array $entries): array
     {
         $versions = [];
         $notes = [];
         $core = [];
+        $conflicts = [];
 
         foreach (Compatibility::expand(array_values(array_filter($entries, 'is_array')), 'composer/2.0') as $entry) {
             if (! isset($entry['version'])) {
@@ -550,6 +570,10 @@ class UpdateCheck
                 $core[$version] = $needs === 'self.version' ? $version : $needs;
             }
 
+            if (is_array($entry['conflict'] ?? null)) {
+                $conflicts[$version] = array_filter($entry['conflict'], fn ($c, $p) => is_string($c) && is_string($p), ARRAY_FILTER_USE_BOTH);
+            }
+
             $url = self::releaseUrl((string) ($entry['source']['url'] ?? ''), $version);
 
             if ($url !== null) {
@@ -557,7 +581,7 @@ class UpdateCheck
             }
         }
 
-        return [$versions, $notes, $core];
+        return [$versions, $notes, $core, $conflicts];
     }
 
     /**

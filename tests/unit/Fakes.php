@@ -99,6 +99,7 @@ class Fakes
         ?Forum $forum = null,
         string $installPath = '',
         array $allow = [],
+        string $handOver = '',
     ): RunContext {
         return new RunContext(
             EnglishTranslator::make(),
@@ -112,6 +113,7 @@ class Fakes
             $vendorPath,
             repin: $repin,
             allow: $allow,
+            handOver: $handOver,
         );
     }
 

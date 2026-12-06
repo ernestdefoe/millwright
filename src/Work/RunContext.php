@@ -60,6 +60,12 @@ class RunContext
          * @var array<string,string>
          */
         public readonly array $allow = [],
+        /**
+         * The core version at which this run hands over to Flarum's Extension
+         * Manager (Plan\HandOver), with the admin's yes; '' for none. Edits
+         * composer.json, so it is never inferred either.
+         */
+        public readonly string $handOver = '',
     ) {
     }
 

@@ -145,6 +145,8 @@ export interface CoreRow {
   state: CoreRowState;
   requires: string | null;
   to: string | null;
+  /** The new core's conflict that refuses the installed version, if any. */
+  conflict?: string | null;
 }
 
 export interface CoreOverride {
@@ -159,6 +161,8 @@ export interface Preflight {
   blocked: number;
   updating: number;
   overrides?: CoreOverride[];
+  /** From Flarum 2.1, this update hands over from Millwright to Flarum's Extension Manager. */
+  handOver?: boolean;
 }
 
 export interface CorePayload {

@@ -6,6 +6,7 @@ use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Plan\CoreOverrides;
 use ErnestDefoe\Millwright\Plan\CoreUpgrade;
+use ErnestDefoe\Millwright\Plan\HandOver;
 use ErnestDefoe\Millwright\Work\UpdateCheck;
 use Flarum\Foundation\Application;
 use Flarum\Foundation\Paths;
@@ -72,14 +73,19 @@ class CoreController implements RequestHandlerInterface
          *
          * Doing it here took 28 seconds against this dev forum's 58 extensions.
          */
-        $preflight = (new CoreUpgrade())->preflight($packages, $target);
+        $newest = $this->newestCore();
+        $conflict = ltrim((string) ($newest['to'] ?? ''), 'vV') === ltrim($target, 'vV') ? (array) ($newest['conflict'] ?? []) : [];
+        $preflight = (new CoreUpgrade())->preflight($packages, $target, $conflict);
+
+        // From 2.1, Flarum's Extension Manager takes over from Millwright, in this same update (see Plan\HandOver).
+        $preflight['handOver'] = HandOver::due($packages, $target);
 
         // Extensions that replace part of Flarum: their `require` can say yes and still be wrong.
         $preflight['overrides'] = (new CoreOverrides())->find($packages, $this->paths->vendor);
 
         return new JsonResponse([
             'current' => $current,
-            'newest' => $this->newestCore(),
+            'newest' => $newest,
             'preflight' => $preflight,
         ]);
     }

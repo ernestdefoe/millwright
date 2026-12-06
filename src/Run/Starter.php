@@ -33,16 +33,18 @@ class Starter
      *        out inside the lock, after the in-progress check, because it can refuse too
      * @param bool $allowPrereleases the admin's yes to keeping installed betas
      *        the minimum stability no longer allows (see prereleases())
+     * @param string $handOver the core version this run hands over to Flarum's
+     *        Extension Manager at, with the admin's yes; '' for none (see Plan\HandOver)
      */
-    public function start(array $packages, string $mode, Closure $repin, bool $allowPrereleases = false): Run
+    public function start(array $packages, string $mode, Closure $repin, bool $allowPrereleases = false, string $handOver = ''): Run
     {
-        return $this->runner->whileHolding('site', $this->translator->trans('ernestdefoe-millwright.api.start.busy'), function () use ($packages, $mode, $repin, $allowPrereleases) {
+        return $this->runner->whileHolding('site', $this->translator->trans('ernestdefoe-millwright.api.start.busy'), function () use ($packages, $mode, $repin, $allowPrereleases, $handOver) {
             $this->refuseWhileRunning();
             $allow = $this->prereleases($allowPrereleases);
 
             $id = 'r'.date('Ymd-His').'-'.bin2hex(random_bytes(3));
 
-            (new WorkDir($this->translator, $this->paths->storage, $id))->create()->remember($packages, $mode, $repin(), $allow);
+            (new WorkDir($this->translator, $this->paths->storage, $id))->create()->remember($packages, $mode, $repin(), $allow, $handOver);
 
             return $this->runner->begin($id);
         });

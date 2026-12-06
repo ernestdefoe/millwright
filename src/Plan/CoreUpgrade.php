@@ -2,6 +2,7 @@
 
 namespace ErnestDefoe\Millwright\Plan;
 
+use Composer\Semver\Semver;
 use ErnestDefoe\Millwright\Discover\Compatibility;
 
 /**
@@ -44,11 +45,13 @@ class CoreUpgrade
      *
      * @param list<array<string,mixed>> $lockPackages composer.lock's packages
      * @param string $target the core version being considered, e.g. 2.1.0
+     * @param array<string,string> $conflict that core's `conflict`, package => constraint
      * @return array{target:string, verdicts:list<array<string,mixed>>, pending:list<string>, blocked:int, updating:int}
      */
-    public function preflight(array $lockPackages, string $target): array
+    public function preflight(array $lockPackages, string $target, array $conflict = []): array
     {
         $compat = new Compatibility($target);
+        $refused = self::conflicting($lockPackages, $conflict);
         $verdicts = [];
         $ask = [];
 
@@ -61,7 +64,8 @@ class CoreUpgrade
             $installed = (string) ($package['version'] ?? '');
             $constraint = $package['require']['flarum/core'] ?? null;
 
-            if (is_string($constraint) && $compat->admitsCore($constraint)) {
+            // The new core refuses this version whatever its own require says: a newer release has to come along.
+            if (is_string($constraint) && $compat->admitsCore($constraint) && ! isset($refused[$name])) {
                 $verdicts[$name] = [
                     'package' => $name,
                     'installed' => $installed,
@@ -79,6 +83,7 @@ class CoreUpgrade
                 'state' => self::UNKNOWN,
                 'requires' => is_string($constraint) ? $constraint : null,
                 'to' => null,
+                'conflict' => $refused[$name] ?? null,
             ];
         }
 
@@ -91,6 +96,38 @@ class CoreUpgrade
             'blocked' => count(array_filter($rows, fn ($r) => $r['state'] === self::BLOCKED)),
             'updating' => count(array_filter($rows, fn ($r) => $r['state'] === self::NEEDS_UPDATE)),
         ];
+    }
+
+    /**
+     * The installed packages a core's `conflict` refuses, package => the
+     * conflicting constraint. Matched on the installed version, as Composer does.
+     *
+     * @param list<array<string,mixed>> $lockPackages
+     * @param array<string,string> $conflict
+     * @return array<string,string>
+     */
+    public static function conflicting(array $lockPackages, array $conflict): array
+    {
+        $found = [];
+
+        foreach ($lockPackages as $package) {
+            $name = (string) ($package['name'] ?? '');
+            $constraint = $conflict[$name] ?? null;
+
+            if (! is_string($constraint)) {
+                continue;
+            }
+
+            try {
+                if (Semver::satisfies((string) ($package['version'] ?? ''), $constraint)) {
+                    $found[$name] = $constraint;
+                }
+            } catch (\UnexpectedValueException) {
+                // A constraint Composer cannot read refuses nothing here; the resolve still applies it.
+            }
+        }
+
+        return $found;
     }
 
     /**

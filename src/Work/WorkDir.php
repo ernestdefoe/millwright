@@ -94,8 +94,10 @@ class WorkDir
      *        requirement should be raised to, for packages the site has pinned
      * @param array<string,string> $allow package => the stability flag the
      *        admin agreed to add to its requirement (see LockedPrereleases)
+     * @param string $handOver the core version at which the admin agreed to hand
+     *        over to Flarum's Extension Manager (see Plan\HandOver), '' for none
      */
-    public function remember(array $packages, string $mode = 'update', array $repin = [], array $allow = []): void
+    public function remember(array $packages, string $mode = 'update', array $repin = [], array $allow = [], string $handOver = ''): void
     {
         // A run that cannot remember what it was asked for must not start: an
         // empty package list would make the resolve update the whole site.
@@ -111,6 +113,7 @@ class WorkDir
              */
             'repin' => $repin,
             'allow' => $allow,
+            'handOver' => $handOver,
         ], $this->translator);
     }
 
@@ -161,6 +164,14 @@ class WorkDir
         }
 
         return $out;
+    }
+
+    /** The core version this run was authorised to hand over at; '' for none. */
+    public function handOver(): string
+    {
+        $target = $this->manifest()['handOver'] ?? '';
+
+        return is_string($target) ? $target : '';
     }
 
     /**

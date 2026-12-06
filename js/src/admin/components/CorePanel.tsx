@@ -18,7 +18,7 @@ interface CoreAttrs extends ComponentAttrs {
    * `oninit`, `oncreate`, `onbeforeupdate`, `onupdate`, `onbeforeremove` and
    * `onremove` are all spoken for; a callback attr must avoid the whole set.
    */
-  onbegin: (packages: string[]) => void;
+  onbegin: (packages: string[], handOver: boolean) => void;
   onnightly: () => void;
 }
 
@@ -95,11 +95,7 @@ export default class CorePanel extends Component<CoreAttrs> {
             </div>
           </div>
           {this.newest ? (
-            <Button
-              className="Button Button--primary"
-              disabled={this.attrs.starting || this.blocked() > 0}
-              onclick={() => this.attrs.onbegin(this.packagesToUpdate())}
-            >
+            <Button className="Button Button--primary" disabled={this.attrs.starting || this.blocked() > 0} onclick={() => this.begin()}>
               {app.translator.trans('ernestdefoe-millwright.admin.updater.core.update_to', { version: this.newest.to })}
             </Button>
           ) : null}
@@ -183,6 +179,11 @@ export default class CorePanel extends Component<CoreAttrs> {
           <div className="Millwright-coreClear">{app.translator.trans('ernestdefoe-millwright.admin.updater.core.clear', { version: p.target })}</div>
         ) : null}
 
+        {p.handOver ? (
+          <div className="Millwright-coreHandOver">
+            {app.translator.trans('ernestdefoe-millwright.admin.updater.core.hand_over', { version: p.target })}
+          </div>
+        ) : null}
         {updating > 0 ? <div>{app.translator.trans('ernestdefoe-millwright.admin.updater.core.updating_too', { count: updating })}</div> : null}
         {pending > 0 ? (
           <div className="Millwright-coreChecking">
@@ -211,13 +212,35 @@ export default class CorePanel extends Component<CoreAttrs> {
               {r.state === 'blocked'
                 ? app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_blocked', { requires: r.requires || '?' })
                 : r.state === 'needs-update'
-                ? app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_updating', { version: r.to || '?' })
-                : app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_unknown')}
+                  ? app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_updating', { version: r.to || '?' })
+                  : r.conflict
+                    ? app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_conflict', {
+                        version: this.preflight?.target,
+                        conflict: r.conflict,
+                      })
+                    : app.translator.trans('ernestdefoe-millwright.admin.updater.core.row_unknown')}
             </span>
           </li>
         ))}
       </ul>
     );
+  }
+
+  /** A hand-over removes Millwright itself, so it is confirmed first; any other core update starts at once, as before. */
+  begin() {
+    const p = this.preflight;
+
+    if (!p?.handOver) {
+      this.attrs.onbegin(this.packagesToUpdate(), false);
+      return;
+    }
+
+    confirmAction({
+      title: app.translator.trans('ernestdefoe-millwright.admin.updater.core.update_to', { version: p.target }),
+      message: app.translator.trans('ernestdefoe-millwright.admin.updater.core.hand_over_confirm', { version: p.target }),
+      confirmText: app.translator.trans('ernestdefoe-millwright.admin.updater.core.update_to', { version: p.target }),
+      onconfirm: () => this.attrs.onbegin(this.packagesToUpdate(), true),
+    });
   }
 
   blocked(): number {
