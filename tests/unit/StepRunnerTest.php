@@ -50,6 +50,25 @@ class StepRunnerTest extends TestCase
         );
     }
 
+    /**
+     * After the last item of a phase, a following phase with nothing to do is passed over in the same call.
+     * A hand-over that finished in its swap step must end there: the admin page that would send the next
+     * request may already be closed (rehearse21, 2026-12-06).
+     */
+    public function test_the_run_ends_in_the_call_that_did_its_last_item_when_nothing_is_left_to_finalise(): void
+    {
+        [$runner] = $this->make(['plan' => [], 'fetch' => [], 'apply' => ['swap'], 'finalise' => []]);
+        $runner->begin('r1');
+
+        do {
+            $run = $runner->step('r1');
+        } while ($run->phase !== 'apply' || $run->items === []);
+
+        $run = $runner->step('r1'); // the swap
+
+        $this->assertSame(Run::DONE, $run->state, 'finished in the same call as the swap, without another request');
+    }
+
     public function test_no_single_step_does_more_than_one_item(): void
     {
         // The whole reason this exists. If a step ever did two things, a host

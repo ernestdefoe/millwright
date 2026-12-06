@@ -330,6 +330,12 @@ class Finaliser
         }
     }
 
+    /** After a hand-over swap: finish the run here, so it never waits on the admin page. See HandOverFinish. */
+    public function finishHandOver(): string
+    {
+        return (new HandOverFinish($this->run, $this->http))->finish();
+    }
+
     protected function assetsPublished(): string
     {
         $this->flarum('assets:publish');

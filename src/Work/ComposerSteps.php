@@ -80,7 +80,8 @@ class ComposerSteps implements Steps
              * all cost and no update, and it is what let a run that moved
              * nothing look exactly like one that did (live box, 2026-10-13).
              */
-            'finalise' => $this->run->hasPlan() && $this->run->plan() === []
+            // Nothing left after a hand-over finished in its swap step (HandOverFinish).
+            'finalise' => ($this->run->hasPlan() && $this->run->plan() === []) || HandOverFinish::done($this->run->workDir)
                 ? []
                 : ['register', 'migrations', 'assets', 'caches', 'code cache', 'check the site again', 'tidy the trash'],
             default => [],
@@ -221,6 +222,8 @@ class ComposerSteps implements Steps
                 $enabled = json_decode((string) $settings->get('extensions_enabled', '[]'), true);
                 $settings->set('extensions_enabled', json_encode(HandOver::enabled(is_array($enabled) ? array_values($enabled) : [])));
                 $notes[] = $this->run->translator->trans('ernestdefoe-millwright.api.composer.handed_over');
+                // Now, not in a later request: the admin page may be gone by then.
+                $notes[] = $this->finaliser->finishHandOver();
             }
 
             return implode('. ', $notes);

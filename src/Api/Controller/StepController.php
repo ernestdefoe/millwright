@@ -36,6 +36,9 @@ class StepController implements RequestHandlerInterface
     {
         RequestUtil::getActor($request)->assertAdmin();
 
+        // A step started is finished, even if the browser that asked goes away (a closed tab, a phone asleep).
+        ignore_user_abort(true);
+
         $run = $this->runs->latest();
 
         if ($run === null) {

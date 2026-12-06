@@ -277,7 +277,7 @@ class StepRunner
             $this->store->save($run);
 
             if ($run->index >= $run->total()) {
-                return $this->leavePhase($run);
+                return $this->leavePhase($run, $steps);
             }
 
             return $run;
@@ -352,12 +352,21 @@ class StepRunner
         }
     }
 
-    /** Move to the next phase, or finish if that was the last one. */
-    protected function leavePhase(Run $run): Run
+    /**
+     * Move to the next phase that has work, or finish if none has. A phase with
+     * nothing to do is passed over in the same call: after a hand-over that
+     * finished in its swap step, the run must end without another request,
+     * which may never come (HandOverFinish).
+     */
+    protected function leavePhase(Run $run, ?Steps $steps = null): Run
     {
         $order = Run::PHASES;
         $at = array_search($run->phase, $order, true);
         $next = $at === false ? null : ($order[$at + 1] ?? null);
+
+        while ($steps !== null && $next !== null && $steps->itemsFor($next, $run) === []) {
+            $next = $order[array_search($next, $order, true) + 1] ?? null;
+        }
 
         $run = $next === null
             ? $run->finished($this->now(), $this->translator->trans('ernestdefoe-millwright.api.run.finished'))

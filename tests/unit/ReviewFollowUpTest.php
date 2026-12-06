@@ -70,7 +70,9 @@ class ReviewFollowUpTest extends TestCase
         Stopping::request($this->runs(), 'r1', 'Admin', $this->base);
         $run = $runner->step('r1');
 
-        $this->assertSame(Run::RUNNING, $run->state);
+        // Carried on, not stopped: with nothing to finalise it now ends in the same call (StepRunner::leavePhase).
+        $this->assertContains($run->state, [Run::RUNNING, Run::DONE]);
+        $this->assertNull($run->error);
         $this->assertContains('apply:more', $steps->done);
     }
 

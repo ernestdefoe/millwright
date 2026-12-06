@@ -278,10 +278,8 @@ ernestdefoe-millwright:
       reload_page: Reload the page
       # After a hand-over this page is Millwright's old code; the Extension Manager carries on (Ernest, dev, 2026-12-06).
       handed_over_title: "Update finished: Flarum's Extension Manager has taken over"
-      handed_over: >-
-        Flarum is now {version}, and Flarum's Extension Manager has replaced Millwright. Your forum is working.
-        From now on, extensions are installed and updated from the Extension Manager's page.
-      open_extension_manager: Open the Extension Manager
+      handed_over: "Flarum is now {version}. Reload this page to manage extensions from the Extension Manager."
+      open_extension_manager: Reload this page
       # After an automatic put-back: the outcome first, plainly (Ernest, 2026-12-06: real people updating).
       put_back:
         title: "Nothing was changed: the update was undone."
@@ -656,7 +654,9 @@ ernestdefoe-millwright:
       registered: "Composer now knows about the change"
       swapped: "{count, plural, one {# package} other {# packages}} put in place"
       put_back_answering: "Everything was put back, and the forum answers again."
-      handed_over: "Flarum's Extension Manager is enabled in Millwright's place, and carries this update on"
+      handed_over: "Flarum's Extension Manager is enabled in Millwright's place"
+      hand_over_finished: "The update was finished here, so it does not depend on this page staying open: database brought up to date, assets published and caches cleared"
+      hand_over_finish_later: "The update could not be finished here ({error}), so the Extension Manager's finishing steps run next"
       hand_over_planned: "Flarum's Extension Manager required ({constraint}) and Millwright removed, to hand over"
       put_back_not_answering: "Everything was put back, but {url} does not answer ({why}). {steps}"
       put_back_unchecked: "Everything was put back, but this forum's address is not known here, so whether it answers could not be checked. If it does not: {steps}"
