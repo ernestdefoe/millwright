@@ -177,11 +177,11 @@ ernestdefoe-millwright:
         # know, and it is why the button is disabled.
         blocked: >-
           {count, plural, one {# extension has} other {# extensions have}} no release that works with Flarum {version}, so
-          the upgrade would be refused. They are listed below.
+          the upgrade would be refused. {count, plural, one {It is} other {They are}} listed below.
         clear: "Every installed extension has a release that works with Flarum {version}."
         updating_too: >-
-          {count, plural, one {# extension} other {# extensions}} will be updated at the same time, because their current
-          version does not support the new Flarum.
+          {count, plural, one {# extension will be updated at the same time, because its current version does} other {# extensions will be updated at the same time, because their current versions do}}
+          not support the new Flarum.
         checking: "Checking {count, plural, one {# more extension} other {# more extensions}}…"
         # Their require says yes; their copy of Flarum's code may still not match.
         overrides: >-
