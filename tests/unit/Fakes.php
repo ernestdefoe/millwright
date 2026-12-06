@@ -120,7 +120,7 @@ class Fakes
     /** Drivers on a sync queue: no worker, nothing queued. */
     public static function drivers(): \ErnestDefoe\Millwright\Run\Drivers
     {
-        $factory = new class () implements \Illuminate\Contracts\Queue\Factory {
+        $factory = new class() implements \Illuminate\Contracts\Queue\Factory {
             public function connection($name = null)
             {
                 return new \Illuminate\Queue\SyncQueue();
