@@ -47,20 +47,17 @@ class UpdateCheck
     protected array $coreRequires = [];
 
     /**
-     * Each flarum/core version's `conflict`: the installed packages it refuses,
-     * which "Update Flarum" must move in the same resolve (2.1 refuses fof/pwa
-     * below 2.1.0, and the update failed at its plan step without it).
+     * Each flarum/core version's `conflict`, which "Update Flarum" moves in the same resolve (2.1 refuses fof/pwa <2.1.0).
      *
      * @var array<string,array<string,string>> version => package => constraint
      */
     protected array $coreConflicts = [];
 
     /**
-     * Saved with each check. A check saved before its updates were held to the
-     * installed core, or before core's conflicts were kept, counts as stale, so
-     * the scheduler replaces it at once.
+     * Saved with each check. One saved under older rules (before the installed core, core's
+     * conflicts, or the held-back core beta) counts as stale, so the scheduler replaces it at once.
      */
-    public const RULES = 3;
+    public const RULES = 4;
 
     /** The forum's stability rules; null until forRoot(), and then nothing is filtered. */
     protected ?StabilityRule $stability = null;
@@ -183,6 +180,7 @@ class UpdateCheck
         $found = [];
         $unknown = [];
         $tracking = [];
+        $held = null;
 
         foreach ($installed as $name => $version) {
             if (self::tracksABranch($version)) {
@@ -202,6 +200,8 @@ class UpdateCheck
             if ($newest !== null && $this->isNewer($newest, $version)) {
                 $found[$name] = $this->offer($name, $version, $newest, $notesFor);
             }
+
+            $held = $name === 'flarum/core' ? $this->stability?->heldBack($versions, (string) ($found[$name]['to'] ?? $version)) : $held;
         }
 
         $result = [
@@ -210,7 +210,7 @@ class UpdateCheck
             'updates' => $found,
             'uncheckable' => $unknown,
             'tracking' => $tracking,
-        ];
+        ] + ($held !== null ? ['coreHeld' => $held] : []);
 
         if (! StateFile::write($this->cachePath, $result)) {
             $result['unsaved'] = true;

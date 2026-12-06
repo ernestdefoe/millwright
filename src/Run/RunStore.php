@@ -193,7 +193,15 @@ class RunStore
 
         $migrations = StateFile::read(rtrim($this->dir, '/').'/'.$run->id.'/migrations.json');
 
+        // How many packages a finished run changed, so a run that changed none
+        // says "Nothing was updated" instead of "Update finished". Read only
+        // once it is done: the plan lists every package's source.
+        $changed = $run->state === Run::DONE && is_file($plan = rtrim($this->dir, '/').'/'.$run->id.'/plan.json')
+            ? count((array) (StateFile::read($plan)['changes'] ?? []))
+            : null;
+
         return $run->toArray() + [
+            'changed' => $changed,
             'packages' => array_values(array_filter((array) ($manifest['packages'] ?? []), 'is_string')),
             'mode' => (string) ($manifest['mode'] ?? 'update'),
             // The database changes undoing would reverse; see MigrationLedger.

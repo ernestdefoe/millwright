@@ -97,8 +97,8 @@ ernestdefoe-millwright:
       update: Update
       update_one: "Update {name}"
       repin_confirm: >-
-        This forum requires an exact version of {count, plural, one {# extension} other {# extensions}}, so a newer
-        one cannot be installed until that requirement is changed. Continue, and
+        This forum's composer.json does not allow the newer version of {count, plural, one {# extension} other {# extensions}},
+        so it cannot be installed until that requirement is changed. Continue, and
         composer.json will be updated to require the new version before anything
         is downloaded. A rollback puts the requirement back too.
       prereleases_confirm: Allow and continue
@@ -168,6 +168,10 @@ ernestdefoe-millwright:
         loading: Checking Flarum…
         running: "This forum runs Flarum {version}."
         current: No newer Flarum has been published since the last check.
+        # prefer-stable keeps pre-releases off the button; say so instead of looking broken (Ernest, dev, 2026-12-06).
+        held: >-
+          Flarum {version} is out. This forum takes stable releases only (prefer-stable in composer.json),
+          so it will be offered when that version's stable release is out.
         update_to: "Update Flarum to {version}"
         failed: >-
           Millwright could not work out what upgrading Flarum would involve. Nothing
@@ -221,6 +225,8 @@ ernestdefoe-millwright:
     run:
       working: Updating
       done: Update finished
+      # A run whose plan changed nothing: "finished" read as "updated" (Ernest, dev, 2026-12-06).
+      done_nothing: Nothing was updated
       failed: The update stopped
       rolled_back: Update undone
       target:

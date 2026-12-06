@@ -68,6 +68,40 @@ class StabilityRule
         return $this->preferStable;
     }
 
+    /**
+     * The newest Flarum pre-release above `$above` that this forum could
+     * install but is never offered, because prefer-stable makes Composer pick
+     * the stable release instead. The Flarum panel names it, so a forum on
+     * 2.0.2 learns that 2.1.0-beta.3 is out and why there is no button for it
+     * (Ernest, dev, 2026-12-06). Null without prefer-stable: then a pre-release
+     * the rules allow is offered like any other version.
+     *
+     * @param list<string> $versions
+     */
+    public function heldBack(array $versions, string $above): ?string
+    {
+        if (! $this->preferStable) {
+            return null;
+        }
+
+        $held = null;
+
+        foreach ($versions as $v) {
+            $plain = ltrim($v, 'vV');
+
+            if (str_starts_with($v, 'dev-') || str_contains($v, '-dev') || self::rank($v) === 0 || ! $this->allows('flarum/core', $v)
+                || version_compare($plain, ltrim($above, 'vV'), '<=')) {
+                continue;
+            }
+
+            if ($held === null || version_compare($plain, ltrim($held, 'vV'), '>')) {
+                $held = $v;
+            }
+        }
+
+        return $held;
+    }
+
     /** 0 for a stable release, higher the less finished it is. */
     public static function rank(string $version): int
     {

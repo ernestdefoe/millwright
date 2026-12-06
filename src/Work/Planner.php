@@ -345,10 +345,10 @@ class Planner
      * Rollback restores it, so an update that raises a pin and then fails puts
      * the requirement back with everything else.
      *
-     * It raises to an EXACT version, never to a range. A site that pinned
-     * `3.5.1` deliberately stays pinned at `3.6.0`; quietly converting it to
-     * `^3.6` would hand back the drift the pin was there to stop, as a side
-     * effect of an unrelated click.
+     * The new requirement comes from {@see \ErnestDefoe\Millwright\Plan\Repin::raise()}:
+     * a pin stays a pin (`3.5.1` becomes `3.6.0`, never `^3.6`, which would hand
+     * back the drift the pin was there to stop), and a range that left the
+     * update out becomes `^<new version>`.
      *
      * @return list<string> what changed, for the log
      */

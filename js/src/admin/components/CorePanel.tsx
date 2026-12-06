@@ -45,6 +45,7 @@ export default class CorePanel extends Component<CoreAttrs> {
   private loading = true;
   private current: string | null = null;
   private newest: { from: string; to: string } | null = null;
+  private held: string | null = null;
   private preflight: Preflight | null = null;
   private checking = false;
   private failed = false;
@@ -107,11 +108,16 @@ export default class CorePanel extends Component<CoreAttrs> {
           </Alert>
         ) : null}
 
+        {/* "No newer Flarum" is not true when a held-back pre-release is named below. */}
         {!this.newest ? (
-          <div className="Millwright-coreNote">{app.translator.trans('ernestdefoe-millwright.admin.updater.core.current')}</div>
+          this.held ? null : <div className="Millwright-coreNote">{app.translator.trans('ernestdefoe-millwright.admin.updater.core.current')}</div>
         ) : (
           [this.summary(), this.rows()].filter(Boolean)
         )}
+
+        {this.held ? (
+          <div className="Millwright-coreNote">{app.translator.trans('ernestdefoe-millwright.admin.updater.core.held', { version: this.held })}</div>
+        ) : null}
 
         <div className="Millwright-coreNightly">
           <div>
@@ -271,6 +277,7 @@ export default class CorePanel extends Component<CoreAttrs> {
         this.failed = false;
         this.current = data.current;
         this.newest = data.newest || null;
+        this.held = data.held || null;
         // A pre-flight belongs to the version it was run against.
         if (!this.newest || this.newest.to !== this.preflight?.target) this.preflight = null;
         this.loading = false;

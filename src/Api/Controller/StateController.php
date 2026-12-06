@@ -2,6 +2,7 @@
 
 namespace ErnestDefoe\Millwright\Api\Controller;
 
+use ErnestDefoe\Millwright\Plan\Repin;
 use ErnestDefoe\Millwright\Host\Capability;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Run\RunStore;
@@ -127,6 +128,7 @@ class StateController implements RequestHandlerInterface
                 'enabled' => $this->extensions->isEnabled($extension->getId()),
                 'update' => $updates[$extension->name] ?? null,
                 'constraint' => $require[$extension->name] ?? null,
+                'raise' => self::raise($updates[$extension->name] ?? null, $require[$extension->name] ?? null),
                 'pathInstall' => is_link($this->paths->vendor.'/'.$extension->name),
             ];
         }
@@ -150,6 +152,7 @@ class StateController implements RequestHandlerInterface
                 'library' => true,
                 'update' => $updates[$name] ?? null,
                 'constraint' => $require[$name],
+                'raise' => self::raise($updates[$name] ?? null, $require[$name]),
                 'pathInstall' => is_link($this->paths->vendor.'/'.$name),
             ];
         }
@@ -157,5 +160,16 @@ class StateController implements RequestHandlerInterface
         usort($out, fn ($a, $b) => strcasecmp($a['name'], $b['name']));
 
         return $out;
+    }
+
+    /**
+     * The requirement Update has to raise first, so the card asks before it
+     * edits composer.json instead of running a resolve that cannot move.
+     */
+    protected static function raise(mixed $update, mixed $constraint): ?string
+    {
+        $to = is_array($update) ? ($update['to'] ?? null) : null;
+
+        return is_string($to) && is_string($constraint) ? Repin::raise($constraint, $to) : null;
     }
 }

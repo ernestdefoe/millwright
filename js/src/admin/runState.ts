@@ -151,26 +151,14 @@ export interface CardLike {
   pathInstall?: boolean;
   /** What composer.json requires, e.g. "3.5.1", "^3.5", "dev-main". */
   constraint?: string | null;
+  /**
+   * What the server says that requirement must become before Update can reach
+   * the newer version (Repin::raise): "3.6.0" for the pin "3.5.1", "^3.1.0" for
+   * "^2.5". Null when the requirement already allows it.
+   */
+  raise?: string | null;
   /** A Composer library the forum requires itself: no settings, nothing to enable. */
   library?: boolean;
-}
-
-/**
- * Whether a requirement admits exactly one version.
- *
- * This is the difference between "press Update and it updates" and "press
- * Update and nothing happens, forever". A forum that requires `3.5.1` cannot be
- * moved to 3.6.0 by any resolve — the constraint forbids it — so the card must
- * offer to raise the requirement rather than pretending a resolve will do it.
- *
- * A range is left alone: `^3.5` genuinely can be already-newest, and rewriting
- * it would change a decision nobody asked to change.
- */
-export function isExactPin(constraint: string | null | undefined): boolean {
-  if (!constraint) return false;
-  if (/[\^~*|]|\s-\s/.test(constraint)) return false;
-
-  return /^v?\d+\.\d+\.\d+/.test(constraint);
 }
 
 /**
@@ -191,11 +179,12 @@ export function cardOffers(card: CardLike) {
     highlight: hasUpdate,
     update: canAct,
     /*
-     * Pressing Update on a pinned package must say what it will really do.
-     * The requirement changes first; the resolve follows. Anything less makes
-     * the button a no-op that reports success.
+     * Pressing Update on a package whose requirement keeps the newer version
+     * out must say what it will really do: the requirement changes first, the
+     * resolve follows. Anything less makes the button a no-op that reports
+     * success (a pin at 3.5.1; Bento at ^2.5 with 3.1.0 out, 2026-12-06).
      */
-    repin: canAct && isExactPin(card.constraint),
+    repin: canAct && !!card.raise,
     /*
      * Not for a library: nothing says whether the forum's config relies on it
      * (fof/redis is wired in config.php), so removing one could take the site down.

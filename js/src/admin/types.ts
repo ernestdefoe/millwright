@@ -21,6 +21,8 @@ export interface Run extends RunLike {
   mode: RunMode;
   /** The database changes undoing this run would reverse. */
   migrations: string[];
+  /** Packages a finished run changed; null while running or without a plan. */
+  changed?: number | null;
 }
 
 export interface UpdateHint {
@@ -57,6 +59,8 @@ export interface Installed {
   update: UpdateHint | null;
   /** What composer.json requires, e.g. "3.5.1", "^3.5", "dev-main". */
   constraint?: string | null;
+  /** The requirement Update must raise first (Repin::raise), or null. */
+  raise?: string | null;
   /** Installed from a local path, i.e. a symlink into somebody's checkout. */
   pathInstall: boolean;
 }
@@ -168,6 +172,8 @@ export interface Preflight {
 export interface CorePayload {
   current: string;
   newest: { from: string; to: string } | null;
+  /** A newer Flarum pre-release not offered because the forum prefers stable releases. */
+  held?: string | null;
   preflight: Preflight | null;
 }
 

@@ -73,10 +73,10 @@ class RepinTest extends TestCase
         $this->assertSame([], $out);
     }
 
-    /** A range is a decision nobody asked to change. */
-    public function test_a_range_constraint_is_never_rewritten(): void
+    /** A range that already allows the update is a decision nobody asked to change. */
+    public function test_a_range_that_allows_the_update_is_never_rewritten(): void
     {
-        foreach (['^3.5', '~3.5.1', '*', 'dev-main'] as $constraint) {
+        foreach (['^3.5', '~3.5', '*', '>=3.0', 'dev-main', 'dev-main as 3.5.1'] as $constraint) {
             $out = $this->repinFor(
                 ['ernestdefoe/page-builder'],
                 ['repin' => true],
@@ -85,6 +85,26 @@ class RepinTest extends TestCase
             );
 
             $this->assertSame([], $out, "'$constraint' must be left alone.");
+        }
+    }
+
+    /**
+     * Bento required as ^2.5 with 3.1.0 out, AI Helper as ^0.15.0 with 0.16.1
+     * out: Update ran, moved nothing, said it was finished, and both cards kept
+     * offering the update (dev, 2026-12-06). A range that leaves the update out
+     * is raised, with the yes, the way a pin is.
+     */
+    public function test_a_range_that_leaves_the_update_out_is_raised(): void
+    {
+        foreach ([['^2.5', '3.1.0', '^3.1.0'], ['^0.15.0', '0.16.1', '^0.16.1'], ['~3.5.1', '3.6.0', '~3.6.0'], ['^1.0@beta', 'v2.0.0', '^2.0.0']] as [$constraint, $to, $raised]) {
+            $out = $this->repinFor(
+                ['forumaker/bento'],
+                ['repin' => true],
+                ['forumaker/bento' => $constraint],
+                ['forumaker/bento' => ['from' => '2.5.5', 'to' => $to]]
+            );
+
+            $this->assertSame(['forumaker/bento' => $raised], $out, "'$constraint' → $to");
         }
     }
 

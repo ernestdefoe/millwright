@@ -176,7 +176,9 @@ export default class RunPanel extends Component<RunPanelAttrs> {
         <div>
           <h3>
             {done
-              ? app.translator.trans('ernestdefoe-millwright.admin.run.done')
+              ? run.changed === 0
+                ? app.translator.trans('ernestdefoe-millwright.admin.run.done_nothing')
+                : app.translator.trans('ernestdefoe-millwright.admin.run.done')
               : rolled
                 ? app.translator.trans('ernestdefoe-millwright.admin.run.rolled_back')
                 : failed

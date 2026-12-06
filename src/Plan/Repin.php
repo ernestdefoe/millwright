@@ -2,6 +2,7 @@
 
 namespace ErnestDefoe\Millwright\Plan;
 
+use Composer\Semver\Semver;
 use ErnestDefoe\Millwright\Config\StabilityRule;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Work\UpdateCheck;
@@ -21,8 +22,12 @@ use ErnestDefoe\Millwright\Work\UpdateCheck;
  *     A version supplied by a client would be an arbitrary string written
  *     straight into composer.json: a short walk to a downgrade, or to a package
  *     nobody chose.
- *   - **Only where the constraint is an exact pin.** Raising a range would be
- *     rewriting a decision nobody asked to change.
+ *   - **Only where the constraint keeps the update out.** An exact pin is
+ *     raised to the new version. A range that leaves it out (`^2.5` when 3.1.0
+ *     is offered, `^0.15.0` when 0.16.1 is) becomes `^<new version>`: without
+ *     that, Update ran, moved nothing and the card still offered the update
+ *     (Bento and AI Helper on dev, 2026-12-06). A range that already admits it
+ *     is never touched.
  *   - **The site's own spelling is kept.** A forum that writes `v0.3.1` gets
  *     `v0.3.2`, not `0.3.2`: a constraint that changes shape reads as something
  *     nobody did on purpose.
@@ -40,12 +45,11 @@ class Repin
     }
 
     /**
-     * The pins standing in the way of updating these packages.
+     * The requirements standing in the way of updating these packages.
      *
      * @param list<string> $packages
-     * @return array<string,array{from:string,to:string}> package => the exact
-     *         constraint it is held at, and the version it would have to be
-     *         raised to
+     * @return array<string,array{from:string,to:string}> package => the
+     *         requirement it has, and the one it would have to be raised to
      */
     public function pins(array $packages): array
     {
@@ -54,33 +58,71 @@ class Repin
         $core = $this->installedCore();
         $out = [];
 
-        foreach ($this->pinned($packages) as $package => $constraint) {
+        $require = (array) ($this->readJson($this->composerJsonPath)['require'] ?? []);
+
+        foreach ($packages as $package) {
+            $constraint = $require[$package] ?? null;
             $to = $available[$package]['to'] ?? null;
 
+            if (! is_string($constraint) || ! is_string($to)) {
+                continue;
+            }
+
             // A check saved before the rules held it, or under another core:
-            // raising the pin to it would only make the resolve fail.
-            if (is_string($to) && (! $rule->allows($package, $to)
-                || ! UpdateCheck::coreRuns($core, is_string($available[$package]['core'] ?? null) ? $available[$package]['core'] : null))) {
+            // raising the requirement to it would only make the resolve fail.
+            if (! $rule->allows($package, $to)
+                || ! UpdateCheck::coreRuns($core, is_string($available[$package]['core'] ?? null) ? $available[$package]['core'] : null)) {
                 continue;
             }
 
-            /*
-             * Only a target NEWER than the pin. The check is saved when it
-             * runs and an update does not re-run it, so straight after moving
-             * to v1.21.3 it still said "→ v1.21.3": --repin "raised" v1.21.3 to
-             * v1.21.3 and the run moved nothing (live box, 2026-10-13).
-             */
-            if (! is_string($to) || version_compare(ltrim($to, 'v'), ltrim($constraint, 'v'), '<=')) {
-                continue;
-            }
+            $raised = self::raise($constraint, $to);
 
-            $out[$package] = [
-                'from' => $constraint,
-                'to' => str_starts_with($constraint, 'v') && ! str_starts_with($to, 'v') ? 'v'.$to : $to,
-            ];
+            if ($raised !== null) {
+                $out[$package] = ['from' => $constraint, 'to' => $raised];
+            }
         }
 
         return $out;
+    }
+
+    /**
+     * The requirement a package must have before `composer update` can reach
+     * `$to`, or null when the one it has already lets it (or nothing should
+     * change it).
+     *
+     * An exact pin moves to the new version, in the site's own spelling. Only
+     * a target NEWER than the pin: the check is saved when it runs, so straight
+     * after moving to v1.21.3 it could still say "→ v1.21.3", and --repin
+     * "raised" v1.21.3 to v1.21.3 and moved nothing (live box, 2026-10-13).
+     *
+     * A range that leaves the target out becomes `^<target>` (`~<target>` for a
+     * tilde range). A branch
+     * (`dev-main`), an alias and a constraint Composer cannot read are left
+     * alone: nothing here can say what the admin meant by them.
+     */
+    public static function raise(string $constraint, string $to): ?string
+    {
+        $version = ltrim($to, 'v');
+
+        if (PackageName::isExactPin($constraint)) {
+            if (version_compare($version, ltrim($constraint, 'v'), '<=')) {
+                return null;
+            }
+
+            return str_starts_with($constraint, 'v') && ! str_starts_with($to, 'v') ? 'v'.$to : $to;
+        }
+
+        if ($version === '' || str_contains($constraint, 'dev') || str_contains($constraint, ' as ')) {
+            return null;
+        }
+
+        try {
+            // A tilde range stays a tilde range: `~3.5.1` asked for patch releases only.
+            return Semver::satisfies($version, $constraint) ? null : (str_starts_with(trim($constraint), '~') ? '~' : '^').$version;
+        } catch (\UnexpectedValueException $e) {
+            // Unreadable: Composer would refuse it too, so there is nothing to raise from.
+            return null;
+        }
     }
 
     /**

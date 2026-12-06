@@ -59,7 +59,8 @@ class CoreController implements RequestHandlerInterface
              */
             return new JsonResponse([
                 'current' => $current,
-                'newest' => $this->newestCore(),
+                'newest' => $newest = $this->newestCore(),
+                'held' => $this->heldCore($current, $newest),
                 'preflight' => null,
             ]);
         }
@@ -111,5 +112,27 @@ class CoreController implements RequestHandlerInterface
             ->current($this->paths->base.'/composer.lock')['updates'] ?? [];
 
         return $updates['flarum/core'] ?? null;
+    }
+
+    /**
+     * A newer Flarum pre-release the forum is not offered because it prefers
+     * stable releases (UpdateCheck::heldBack), while it is still newer than
+     * what runs here and than the update on offer.
+     */
+    protected function heldCore(string $current, ?array $newest): ?string
+    {
+        $held = $this->updates->cached()['coreHeld'] ?? null;
+
+        if (! is_string($held)) {
+            return null;
+        }
+
+        foreach ([$current, (string) ($newest['to'] ?? '')] as $above) {
+            if ($above !== '' && version_compare(ltrim($held, 'vV'), ltrim($above, 'vV'), '<=')) {
+                return null;
+            }
+        }
+
+        return $held;
     }
 }

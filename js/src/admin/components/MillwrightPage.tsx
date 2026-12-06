@@ -442,7 +442,7 @@ export default class MillwrightPage extends ExtensionPage<MillwrightPageAttrs> {
         <ul className="Millwright-confirm-list">
           {list.map((e) => (
             <li key={e.package}>
-              <code>{e.package}</code> {e.constraint} → {e.update?.to ?? '?'}
+              <code>{e.package}</code> {e.constraint} → {e.raise ?? '?'}
             </li>
           ))}
         </ul>
