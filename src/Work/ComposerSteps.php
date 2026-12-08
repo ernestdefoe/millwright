@@ -7,7 +7,6 @@ use ErnestDefoe\Millwright\Apply\Rollback;
 use ErnestDefoe\Millwright\Apply\SwapFinisher;
 use ErnestDefoe\Millwright\Apply\Swapper;
 use ErnestDefoe\Millwright\Apply\Swapping;
-use ErnestDefoe\Millwright\Host\Opcache;
 use ErnestDefoe\Millwright\Host\StorageDir;
 use ErnestDefoe\Millwright\Plan\Change;
 use ErnestDefoe\Millwright\Plan\CoreSubclasses;
