@@ -41,7 +41,7 @@ CODE=""
 REMOTE=""
 BATCH=0
 SELF_UPDATE=0
-SELF_VERSION=1.25.12
+SELF_VERSION=1.26.1   # must be newer than the Millwright release on Packagist the self-update starts from
 
 while [ $# -gt 0 ]; do
   case "$1" in
