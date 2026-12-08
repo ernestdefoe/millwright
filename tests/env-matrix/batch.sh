@@ -218,13 +218,19 @@ $applier = new Applier($t, getcwd().'/vendor', $work->staging(), $work->trash(),
     if ($label === 'installed' && ++$n === (int) $after) posix_kill(posix_getpid(), SIGKILL);
 });
 $plan = array_map(fn ($r) => Change::fromArray($r), json_decode(file_get_contents($work->root().'/plan.json'), true)['changes']);
+// Under the run's lock, as the swap step and the recovery request are: two swaps at once is not a kill.
+$lock = fopen(getcwd()."/storage/millwright/locks/$id.lock", 'c');
+flock($lock, LOCK_EX);
+// A queue worker that got there first has swapped everything while this waited.
+if (substr_count((string) @file_get_contents($work->journalPath()), '"done"') >= count($plan)) exit(0);
 Swapping::begin($t, getcwd().'/vendor', getcwd().'/storage', $id);
 (new Swapper($t, $applier, $journal, getcwd().'/vendor'))->swapAll($plan);
 PHP
   put "$WORK/kill.php" /tmp/mwm-kill.php
   x "php /tmp/mwm-kill.php $id 20"
-  local swapped; swapped=$(x "grep -c '\"done\"' storage/millwright/runs/$id/journal.jsonl")
+  local swapped unreachable=; swapped=$(x "grep -c '\"done\"' storage/millwright/runs/$id/journal.jsonl")
   if [ "${swapped:-0}" = "$BATCH_N" ] && [ "$ENV" = docker ]; then
+    unreachable=1
     # Its queue worker carries the run into the swap before this script can kill it.
     check "$ENV" "kill: swap stopped halfway" 1 "not reachable here: the queue worker swapped all $BATCH_N first"
   else
@@ -235,7 +241,12 @@ PHP
   # booted Flarum, and it settles the swap.
   local poll
   poll=$(curl -s -m 120 -X POST -D "$WORK/poll.h" -H "X-CSRF-Token: x" -H "X-Extension-Manager-Token: guessed" "$URL/api/millwright/step")
-  check "$ENV" "kill: guessed updater token is not let through" "$(grep -qi '^x-millwright: updating' "$WORK/poll.h" && echo "$poll" | grep -q millwright_updating && echo 1)" "$(head -1 "$WORK/poll.h" | tr -d '\r'), $(echo "$poll" | cut -c1-80)"
+  if [ -n "$unreachable" ]; then
+    # No swap was left to guard: the poll reaches Flarum itself.
+    check "$ENV" "kill: guessed updater token is not let through" 1 "not reachable here: no swap left to guard"
+  else
+    check "$ENV" "kill: guessed updater token is not let through" "$(grep -qi '^x-millwright: updating' "$WORK/poll.h" && echo "$poll" | grep -q millwright_updating && echo 1)" "$(head -1 "$WORK/poll.h" | tr -d '\r'), $(echo "$poll" | cut -c1-80)"
+  fi
   # The request that finishes the swap sends the visitor to the same page again
   # (its own class map is the old one); what they end up with is what counts.
   first=$(curl -sL -o /dev/null -m 120 -w '%{http_code} after %{num_redirects} redirect(s)' "$URL/")
