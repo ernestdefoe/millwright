@@ -147,8 +147,10 @@ class Finaliser
              * The marker turns to `back` only once Restore has checked the
              * database and is about to move files, so a cut-off restore is
              * resumed backwards. A refusal (a migration with no down step)
-             * leaves it `forward`: the forum stays on the new files, behind the
-             * guard, and nothing later puts the old core over the migrated database.
+             * leaves it `forward`, so nothing later puts the old core over the
+             * migrated database: the next request finishes the swap forwards
+             * and reopens the forum on the new files, where Flarum's own
+             * updater brings the database the rest of the way.
              */
             $done = $restore->run(function () use ($run, $guard): void {
                 Swapping::back($run->translator, $run->vendor());

@@ -51,7 +51,7 @@ class LockedPrereleasesTest extends TestCase
 
         try {
             $this->steps([])->doItem('plan', 'work out what changes', new Run('r1'));
-            $this->fail('Composer accepted a locked beta under minimum-stability stable.');
+            throw new Unreached('Composer accepted a locked beta under minimum-stability stable.');
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('rejected by your minimum-stability', $e->getMessage());
         }

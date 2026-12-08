@@ -109,6 +109,45 @@ class StarterTest extends TestCase
         }
     }
 
+    /** The command line is not behind the early bootstrap's guard: a start over an unfinished put-back is refused. */
+    public function test_nothing_starts_while_an_earlier_swap_is_unfinished(): void
+    {
+        @mkdir($this->dir.'/vendor', 0775, true);
+        \ErnestDefoe\Millwright\Apply\Swapping::begin(EnglishTranslator::make(), $this->dir.'/vendor', $this->dir.'/storage', 'r-failed');
+        \ErnestDefoe\Millwright\Apply\Swapping::back(EnglishTranslator::make(), $this->dir.'/vendor');
+
+        try {
+            $this->starter()->start(['acme/widget'], 'update', fn () => []);
+            throw new Unreached('a run was started over an unfinished put-back');
+        } catch (RefusedException $e) {
+            $this->assertSame(409, $e->getStatus());
+        }
+
+        $this->assertNull($this->store()->latest());
+    }
+
+    /** A run that reaches its swap anyway never takes another run's marker over. */
+    public function test_a_runs_swap_leaves_another_runs_unfinished_put_back_alone(): void
+    {
+        @mkdir($this->dir.'/vendor', 0775, true);
+        \ErnestDefoe\Millwright\Apply\Swapping::begin(EnglishTranslator::make(), $this->dir.'/vendor', $this->dir.'/storage', 'r-failed');
+        \ErnestDefoe\Millwright\Apply\Swapping::back(EnglishTranslator::make(), $this->dir.'/vendor');
+        mkdir($this->dir.'/storage/millwright/runs/r1', 0775, true);
+        file_put_contents($this->dir.'/storage/millwright/runs/r1/plan.json', json_encode(['changes' => [['op' => 'replace', 'package' => 'acme/widget', 'from' => '1.0.0', 'to' => '2.0.0']]]));
+
+        $paths = new Paths(['base' => $this->dir, 'public' => $this->dir.'/public', 'storage' => $this->dir.'/storage', 'vendor' => $this->dir.'/vendor']);
+        $steps = (new \ErnestDefoe\Millwright\Work\ComposerStepsFactory(EnglishTranslator::make(), $paths, new \Flarum\Foundation\Config(['url' => 'https://example.test']), Fakes::forum(), new \GuzzleHttp\Client(), Fakes::drivers()))->for('r1');
+
+        try {
+            (new \ReflectionMethod($steps, 'swap'))->invoke($steps);
+            throw new Unreached("the swap went ahead over another run's marker");
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('r-failed', $e->getMessage());
+        }
+
+        $this->assertSame('r-failed', \ErnestDefoe\Millwright\Apply\Swapping::read($this->dir.'/vendor')['run'] ?? null, "the new run took down the earlier run's guard; its put-back is abandoned");
+    }
+
     private function store(): RunStore
     {
         return new RunStore(EnglishTranslator::make(), $this->dir.'/storage/millwright/runs');

@@ -188,15 +188,23 @@ class ComposerSteps implements Steps
         $finisher = $this->finisher();
         $vendor = $run->vendor();
 
+        // Only this run's own marker is acted on: another run's (a put-back the
+        // command line started over) is left for the next web request to settle.
+        $marker = Swapping::read($vendor);
+
+        if (Swapping::present($vendor) && ($marker['run'] ?? null) !== $run->runId()) {
+            throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.run.swap_other_run', ['run' => (string) ($marker['run'] ?? '?')]));
+        }
+
         // A put-back that was cut off is only ever carried on backwards (a forward
         // marker written here would finish over half-restored packages).
         if ($finisher->putBackDone()) {
-            Swapping::end($run->translator, $vendor);
+            $finisher->reopen();
 
             throw new Reverted($run->translator->trans('ernestdefoe-millwright.api.run.put_back_resumed'), []);
         }
 
-        if ((Swapping::read($vendor)['direction'] ?? null) === Swapping::BACK) {
+        if (($marker['direction'] ?? null) === Swapping::BACK) {
             throw new Reverted($run->translator->trans('ernestdefoe-millwright.api.run.put_back_resumed'), $finisher->putBack($plan));
         }
 

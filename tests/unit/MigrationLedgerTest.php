@@ -67,7 +67,7 @@ class MigrationLedgerTest extends TestCase
 
         try {
             $ledger->finish($this->db, $this->migrator, $this->extensions(), $this->dir.'/vendor');
-            $this->fail('b was meant to fail');
+            throw new Unreached('b was meant to fail');
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('2026_01_02_b', $e->getMessage());
         }

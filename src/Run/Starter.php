@@ -3,6 +3,7 @@
 namespace ErnestDefoe\Millwright\Run;
 
 use Closure;
+use ErnestDefoe\Millwright\Apply\Swapping;
 use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Plan\LockedPrereleases;
@@ -90,6 +91,12 @@ class Starter
      */
     protected function refuseWhileRunning(): void
     {
+        // A swap still being finished or put back (the command line is not behind
+        // the early bootstrap's guard): a new run would take its marker over.
+        if (Swapping::present($this->paths->vendor)) {
+            throw new RefusedException($this->translator->trans('ernestdefoe-millwright.api.start.swap_unfinished'), 'run_in_progress', 409);
+        }
+
         $existing = $this->runs->latest();
 
         if ($existing === null || $existing->isFinished()) {

@@ -87,7 +87,7 @@ class FetcherTest extends TestCase
 
         try {
             $fetcher->fetch('a/b', $this->source('http://example.test/a.zip'));
-            $this->fail('an http:// archive should have been refused');
+            throw new Unreached('an http:// archive should have been refused');
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('HTTPS', $e->getMessage());
         }
@@ -107,7 +107,7 @@ class FetcherTest extends TestCase
 
         try {
             $fetcher->fetch('a/b', $this->source('https://example.test/a.zip'));
-            $this->fail('a redirect to http:// should have been refused');
+            throw new Unreached('a redirect to http:// should have been refused');
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('allowed redirect protocols', $e->getMessage());
         }
@@ -178,7 +178,7 @@ class FetcherTest extends TestCase
 
         try {
             $this->fetchLocal($archive, 'a/b', 'definitely-not-the-right-hash');
-            $this->fail('a mismatched checksum should have stopped the fetch');
+            throw new Unreached('a mismatched checksum should have stopped the fetch');
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('checksum', $e->getMessage());
         }
