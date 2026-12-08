@@ -1,7 +1,7 @@
 import app from 'flarum/admin/app';
 import apiUrl from '../apiUrl';
 import { alertError, errorPayload } from '../errors';
-import { canStop, handOverDone, handOverSwapGap, isSwappingAnswer, millwrightGone, pollOutcome, runIsOver, shouldPoll } from '../runState';
+import { canStop, handOverDone, handOverSwapGap, isSwappingAnswer, millwrightGone, pollOutcome, runIsOver, shouldPoll, stillStopping } from '../runState';
 import { confirmStop, stopRun } from '../stopRun';
 import type { RollbackPayload, Run, StatePayload, StepPayload } from '../types';
 import Component, { type ComponentAttrs } from 'flarum/common/Component';
@@ -88,6 +88,8 @@ export default class RunPanel extends Component<RunPanelAttrs> {
   private paused = false;
   private swapping = false;
   private stopping = false;
+  /** The run Stop was pressed on: a pending "Stopping…" never carries over to another. */
+  private stoppedRun: string | null = null;
   private readsFailing = false; // GET /state failing too
 
   /** The run the loop is following, so a new one starts with a clean slate. */
@@ -136,6 +138,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
       this.swapWaits = 0;
     }
 
+    this.stopping = stillStopping(this.stopping, this.stoppedRun, run);
     this.notice(run);
 
     if (!this.handedOver && !this.rollingBack && !this.paused && shouldPoll(run, this.polling)) {
@@ -665,6 +668,7 @@ export default class RunPanel extends Component<RunPanelAttrs> {
 
   stop(runId: string) {
     this.stopping = true;
+    this.stoppedRun = runId;
     m.redraw();
     stopRun(runId)
       .then((data) => {

@@ -234,13 +234,18 @@ class SiteCheck
      * and 'code cache'. fof/best-answer 2.0.0 deleted a service provider its
      * beta still registered, and every page and the admin panel on fbsfb.com
      * answered "class not found" until the cache was cleared (2026-10-15).
+     *
+     * Called as the forum reopens, once every file is in place. Not at the start
+     * of the swap: a reset asked for then cannot complete while this worker
+     * still uses the shared cache, and the cache is bypassed until it does, so
+     * every guarded request would recompile every file for the whole swap.
      */
     public function dropStaleCode(): void
     {
         if (PHP_SAPI !== 'cli') {
             (new Opcache($this->run->translator))->clear();
-        } else {
-            $this->clearWebCache();
+        } elseif (! $this->clearWebCache() && $this->run->storagePath !== '' && ! Opcache::webResetPending($this->run->storagePath)) {
+            Opcache::requestWebReset($this->run->storagePath);
         }
     }
 

@@ -55,9 +55,11 @@ class Restore
      * otherwise: Composer's classes are not loaded by Flarum's boot, so
      * they come from the restored files.
      *
+     * @param \Closure():void|null $beforeFiles called once the database check has passed and
+     *        just before the first file moves: a refusal never reaches it
      * @return array{undone: list<string>, note: ?string}
      */
-    public function run(): array
+    public function run(?\Closure $beforeFiles = null): array
     {
         /*
          * The database is checked first — refusing, changing nothing, when any
@@ -67,6 +69,10 @@ class Restore
          */
         $ledger = new MigrationLedger($this->translator, $this->workDirRoot);
         $pending = $ledger->prepare($this->forum, $this->vendorPath);
+
+        if ($beforeFiles !== null) {
+            $beforeFiles();
+        }
 
         $undone = array_merge($pending ? [$this->translator->trans('ernestdefoe-millwright.api.restore.migrations_queued')] : [], (new Rollback(
             $this->translator,

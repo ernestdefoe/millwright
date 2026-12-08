@@ -217,7 +217,6 @@ class ComposerSteps implements Steps
 
         if ($run->storagePath !== '') {
             Swapping::begin($run->translator, $vendor, $run->storagePath, $run->runId());
-            Opcache::requestWebReset($run->storagePath);
         }
 
         try {

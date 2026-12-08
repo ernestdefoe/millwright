@@ -2,7 +2,9 @@
 
 namespace ErnestDefoe\Millwright\Tests\Unit;
 
+use ErnestDefoe\Millwright\Apply\Swapping;
 use ErnestDefoe\Millwright\Apply\Tree;
+use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Host\PhpBinary;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
 use ErnestDefoe\Millwright\Tests\unit\Fakes;
@@ -98,6 +100,41 @@ class CoreBridgeTest extends TestCase
         $this->assertSame([['migration' => '2026_07_23_000000_add_email_bounce_to_users', 'extension' => null]], (new MigrationLedger(EnglishTranslator::make(), $this->dir.'/work'))->ran());
     }
 
+    /**
+     * Restore refuses when a migration the bridge ran has no down step, and
+     * moves nothing. The marker stays `forward`, so neither the next request
+     * nor a retried apply item puts the old core over the migrated database.
+     */
+    public function test_a_refused_restore_leaves_the_swap_marker_forward(): void
+    {
+        @mkdir($this->dir.'/project/vendor/flarum/core/migrations', 0775, true);
+        file_put_contents($this->dir.'/project/vendor/flarum/core/migrations/2026_12_01_000000_irreversible.php', "<?php return ['up' => function () {}];\n");
+        $this->settings = new MigrateDropsMissing(['extensions_enabled' => '[]'], null, function () {
+            $this->db->table('migrations')->insert(['migration' => '2026_12_01_000000_irreversible', 'extension' => null]);
+        });
+        $this->forum(recorded: '2.0.0-rc.8', onDisk: '2.0.0');
+
+        // As the swap leaves things when it calls the bridge: marker forward, journal written.
+        @mkdir($this->dir.'/storage', 0775, true);
+        Swapping::begin(EnglishTranslator::make(), $this->dir.'/project/vendor', $this->dir.'/storage', 'work');
+        file_put_contents($this->dir.'/work/journal.jsonl', '{"op":"replace","package":"flarum/core","step":"installed"}'."\n");
+
+        $migrator = new \Flarum\Database\Migrator(
+            $this->createStub(\Flarum\Database\MigrationRepositoryInterface::class),
+            $this->db,
+            new \Illuminate\Filesystem\Filesystem()
+        );
+        $forum = new \ErnestDefoe\Millwright\Work\Forum($this->db, $migrator, $this->createStub(\Flarum\Extension\ExtensionManager::class), new \Psr\Log\NullLogger(), new Container(), $this->settings);
+
+        try {
+            $this->bridge($forum, $this->dir.'/storage');
+            $this->fail('the bridge cannot migrate this bare project');
+        } catch (RefusedException) {
+        }
+
+        $this->assertSame(Swapping::FORWARD, Swapping::read($this->dir.'/project/vendor')['direction'] ?? null, 'Restore refused, but the marker tells the next request to put the old files back');
+    }
+
     private function forum(string $recorded, string $onDisk): void
     {
         file_put_contents(
@@ -119,7 +156,7 @@ class CoreBridgeTest extends TestCase
         $this->db = $db;
     }
 
-    private function bridge(): string
+    private function bridge(?\ErnestDefoe\Millwright\Work\Forum $forum = null, string $storage = ''): string
     {
         $php = new PhpBinary(EnglishTranslator::make(), PHP_BINARY, null, '', null, PHP_BINARY, 'cli', '');
 
@@ -127,7 +164,8 @@ class CoreBridgeTest extends TestCase
             $this->dir,
             (new ComposerRunner(EnglishTranslator::make(), $this->dir.'/project', __FILE__, $this->dir.'/home'))->withPhp($php),
             vendorPath: $this->dir.'/project/vendor',
-            forum: Fakes::forum($this->db, $this->settings),
+            forum: $forum ?? Fakes::forum($this->db, $this->settings),
+            storagePath: $storage,
         );
         $http = new \GuzzleHttp\Client();
         $planner = new Planner($run);

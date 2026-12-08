@@ -132,9 +132,6 @@ class Finaliser
                 $unrecorded = ' '.$run->translator->trans('ernestdefoe-millwright.api.composer.migrations_unrecorded', ['error' => $t->getMessage()]);
             }
 
-            // Before Restore moves anything: a cut-off restore is resumed backwards.
-            Swapping::back($run->translator, $run->vendor());
-
             if (is_string($enabledBefore)) {
                 $run->forum->settings->set('extensions_enabled', $enabledBefore);
             }
@@ -145,7 +142,14 @@ class Finaliser
                 throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed', ['error' => $e->getMessage()]).$unrecorded);
             }
 
-            $done = $restore->run();
+            /*
+             * The marker turns to `back` only once Restore has checked the
+             * database and is about to move files, so a cut-off restore is
+             * resumed backwards. A refusal (a migration with no down step)
+             * leaves it `forward`: the forum stays on the new files, behind the
+             * guard, and nothing later puts the old core over the migrated database.
+             */
+            $done = $restore->run(fn () => Swapping::back($run->translator, $run->vendor()));
 
             throw new Reverted(
                 $run->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed_undone', ['error' => $e->getMessage()]).($done['note'] !== null ? ' '.$done['note'] : '').$unrecorded,

@@ -15,9 +15,10 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
 /**
- * Stop, Continuation and Status, after Ian's review of flarum/framework#5659.
+ * Stop while a step holds the lock, Continuation's choice of runs, and what
+ * the status command reports for a swap that is running, stuck or finished.
  */
-class ReviewFollowUpTest extends TestCase
+class StopContinuationStatusTest extends TestCase
 {
     private string $storage;
 
@@ -45,9 +46,13 @@ class ReviewFollowUpTest extends TestCase
         $runner->step('r1');
         $runner->step('r1');
         $this->manifests('r1');
+        chmod($this->base.'/composer.lock', 0640);
 
         Stopping::request($this->runs(), 'r1', 'Admin', $this->base);
         $run = $runner->step('r1');
+
+        $this->assertSame(0640, fileperms($this->base.'/composer.lock') & 0777, 'the put-back lost the file mode');
+        $this->assertSame([], glob($this->base.'/composer.lock.millwright-*') ?: [], 'a temporary file was left behind');
 
         $this->assertSame(Run::FAILED, $run->state);
         $this->assertSame('Stopped by Admin', $run->error);
@@ -139,6 +144,49 @@ class ReviewFollowUpTest extends TestCase
         usleep(500_000);
 
         $this->assertSame(Status::RUNNING, Status::of($this->storage, $this->base.'/vendor')['code']);
+    }
+
+    /** A Stop accepted while the last download runs is honoured before the swap can begin. */
+    public function test_a_stop_accepted_during_the_last_download_stops_before_the_swap(): void
+    {
+        [$runner, $steps] = $this->runner(['plan' => ['resolve'], 'fetch' => ['a', 'b'], 'apply' => ['swap']]);
+        $runner->begin('r1');
+        $this->manifests('r1');
+
+        do {
+            $run = $runner->step('r1');
+        } while (! ($run->phase === 'fetch' && $run->current() === 'b'));
+        $this->assertTrue(Stopping::allowed($run), 'the stop endpoint accepts a stop now (202 "stopping")');
+
+        // Stop pressed while the step downloading 'b' holds the lock.
+        $prop = new \ReflectionProperty(StepRunner::class, 'steps');
+        $inner = $prop->getValue($runner);
+        $prop->setValue($runner, new class($inner, $this->runs(), $this->base) implements Steps {
+            public function __construct(private Steps $inner, private string $runs, private string $base)
+            {
+            }
+
+            public function itemsFor(string $phase, Run $run): array
+            {
+                return $this->inner->itemsFor($phase, $run);
+            }
+
+            public function doItem(string $phase, string $item, Run $run): ?string
+            {
+                Stopping::request($this->runs, $run->id, 'Admin', $this->base);
+
+                return $this->inner->doItem($phase, $item, $run);
+            }
+        });
+        $run = $runner->step('r1');
+        $prop->setValue($runner, $inner);
+
+        for ($i = 0; $i < 4 && $run->state === Run::RUNNING && ! in_array('apply:swap', $steps->done, true); $i++) {
+            $run = $runner->step('r1');
+        }
+
+        $this->assertNotContains('apply:swap', $steps->done, 'the stop the API accepted was dropped and the files were swapped');
+        $this->assertSame(Run::FAILED, $run->state);
     }
 
     private function runs(): string

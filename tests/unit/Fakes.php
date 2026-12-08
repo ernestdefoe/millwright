@@ -100,6 +100,7 @@ class Fakes
         string $installPath = '',
         array $allow = [],
         string $handOver = '',
+        string $storagePath = '',
     ): RunContext {
         return new RunContext(
             EnglishTranslator::make(),
@@ -114,6 +115,7 @@ class Fakes
             repin: $repin,
             allow: $allow,
             handOver: $handOver,
+            storagePath: $storagePath,
         );
     }
 

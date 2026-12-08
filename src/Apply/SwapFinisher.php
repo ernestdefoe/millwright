@@ -2,6 +2,7 @@
 
 namespace ErnestDefoe\Millwright\Apply;
 
+use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Plan\Change;
 use ErnestDefoe\Millwright\Run\Reverted;
 use ErnestDefoe\Millwright\Work\Registrar;
@@ -87,6 +88,12 @@ class SwapFinisher
             throw $e;
         } catch (Throwable $e) {
             if ($this->bridgeStarted()) {
+                // Restore refused before moving anything: the next request must
+                // finish forwards, never put the old files over the migrated database.
+                if ($e instanceof RefusedException) {
+                    Swapping::forward($this->translator, $this->vendorDir);
+                }
+
                 throw $e;
             }
 

@@ -2,6 +2,7 @@
 
 namespace ErnestDefoe\Millwright\Run;
 
+use ErnestDefoe\Millwright\Apply\Tree;
 use Flarum\Locale\TranslatorInterface;
 
 /**
@@ -46,8 +47,9 @@ class Stopping
         foreach (['composer.json', 'composer.lock'] as $file) {
             $saved = $store->dir()."/{$run->id}/$file.before";
 
+            // Written beside and renamed into place, keeping the file mode, as a rollback's put-back is.
             if (is_file($saved)) {
-                @copy($saved, "$base/$file");
+                Tree::replaceFile($saved, "$base/$file");
             }
         }
 

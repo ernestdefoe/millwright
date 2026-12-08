@@ -152,8 +152,10 @@ class Tree
     public static function replaceFile(string $from, string $to): bool
     {
         $tmp = $to.'.millwright-'.bin2hex(random_bytes(3));
+        $mode = @fileperms(is_file($to) ? $to : $from);
 
-        if (! @copy($from, $tmp) || ! @rename($tmp, $to)) {
+        // The live file keeps its own mode (composer.json can be 0640 and carry a token).
+        if (! @copy($from, $tmp) || ($mode !== false && ! @chmod($tmp, $mode & 0777)) || ! @rename($tmp, $to)) {
             @unlink($tmp);
 
             return false;
