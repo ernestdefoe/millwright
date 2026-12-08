@@ -77,6 +77,7 @@ class CoreBridgeTest extends TestCase
 
         try {
             $this->bridge();
+
             throw new Unreached('the bridge cannot migrate this bare project');
         } catch (RuntimeException) {
         }
@@ -93,6 +94,7 @@ class CoreBridgeTest extends TestCase
 
         try {
             $this->bridge();
+
             throw new Unreached('the bridge cannot migrate this bare project');
         } catch (RuntimeException) {
         }

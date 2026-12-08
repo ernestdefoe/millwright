@@ -118,6 +118,7 @@ class StarterTest extends TestCase
 
         try {
             $this->starter()->start(['acme/widget'], 'update', fn () => []);
+
             throw new Unreached('a run was started over an unfinished put-back');
         } catch (RefusedException $e) {
             $this->assertSame(409, $e->getStatus());
@@ -140,6 +141,7 @@ class StarterTest extends TestCase
 
         try {
             (new \ReflectionMethod($steps, 'swap'))->invoke($steps);
+
             throw new Unreached("the swap went ahead over another run's marker");
         } catch (\RuntimeException $e) {
             $this->assertStringContainsString('r-failed', $e->getMessage());

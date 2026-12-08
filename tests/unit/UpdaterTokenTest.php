@@ -143,6 +143,7 @@ class UpdaterTokenTest extends TestCase
 
         try {
             $updater->migrate();
+
             throw new Unreached('an updater that refused the token was reported as done');
         } catch (\RuntimeException $e) {
             $this->assertStringContainsString('500', $e->getMessage());

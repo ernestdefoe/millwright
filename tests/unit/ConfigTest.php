@@ -145,6 +145,7 @@ class ConfigTest extends TestCase
 
         try {
             $repos->add('vcs', 'not a url');
+
             throw new Unreached('should have been refused');
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('repository URL', $e->getMessage());

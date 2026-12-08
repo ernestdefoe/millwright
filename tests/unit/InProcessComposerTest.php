@@ -154,6 +154,7 @@ class InProcessComposerTest extends TestCase
 
                 throw new RuntimeException('boom');
             });
+
             throw new Unreached('the exception should come out');
         } catch (RuntimeException $e) {
             $this->assertSame('boom', $e->getMessage());
@@ -225,6 +226,7 @@ class InProcessComposerTest extends TestCase
 
         try {
             $this->steps(['acme/widget'], 'install')->doItem('plan', 'work out what changes', new Run('r1'));
+
             throw new Unreached('it should refuse');
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('GitHub token', $e->getMessage());
@@ -299,6 +301,7 @@ class InProcessComposerTest extends TestCase
 
         try {
             $this->steps(['acme/widget'], 'install')->doItem('plan', 'work out what changes', new Run('r1'));
+
             throw new Unreached('it should give up');
         } catch (RuntimeException $e) {
             $this->assertNotInstanceOf(NotYet::class, $e);
