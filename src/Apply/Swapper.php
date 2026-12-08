@@ -55,21 +55,7 @@ class Swapper
      */
     public function swapAll(array $plan): array
     {
-        /*
-         * Before anything moves. Composer requires `autoload.files` before the
-         * early bootstrap runs, so an entry whose file a cut-off swap took away
-         * would fail every request before the recovery could start.
-         */
-        try {
-            $this->protectOwnBootstrap($plan);
-            AutoloadFiles::withdraw(
-                $this->vendorDir,
-                array_map(fn (Change $c) => $c->relativePath(), $plan),
-                rtrim($this->vendorDir, '/').'/'.self::OWN_BOOTSTRAP
-            );
-        } catch (\RuntimeException $e) {
-            throw new \RuntimeException($this->translator->trans('ernestdefoe-millwright.api.fs.write_failed', ['path' => $e->getMessage()]), 0, $e);
-        }
+        $this->guard($plan);
 
         $this->applier->finishInterrupted();
         $done = $this->done();
@@ -88,6 +74,31 @@ class Swapper
         $this->forgetCompiled($plan);
 
         return ['swapped' => $swapped, 'prunedFiles' => $pruned];
+    }
+
+    /**
+     * Before the plan's packages move, either way: a request between two moves
+     * must not require an `autoload.files` entry inside a package that is away.
+     * Composer requires them before the early bootstrap runs, so they are
+     * withdrawn, and Millwright's own entry points at a copy of it.
+     *
+     * The put-backs need it as much as the swap: once registered, the rebuild
+     * has written every entry back.
+     *
+     * @param list<Change> $plan
+     */
+    public function guard(array $plan): void
+    {
+        try {
+            $this->protectOwnBootstrap($plan);
+            AutoloadFiles::withdraw(
+                $this->vendorDir,
+                array_map(fn (Change $c) => $c->relativePath(), $plan),
+                rtrim($this->vendorDir, '/').'/'.self::OWN_BOOTSTRAP
+            );
+        } catch (\RuntimeException $e) {
+            throw new \RuntimeException($this->translator->trans('ernestdefoe-millwright.api.fs.write_failed', ['path' => $e->getMessage()]), 0, $e);
+        }
     }
 
     /**

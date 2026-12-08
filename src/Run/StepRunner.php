@@ -208,6 +208,29 @@ class StepRunner
     }
 
     /**
+     * Stop pressed while a step held the lock: honoured here, between items.
+     * Past the phases a stop can end, no new Stop is accepted; one accepted
+     * just before is still honoured on the apply phase's first step, which
+     * plans the swap and moves nothing.
+     */
+    protected function stopIfRequested(Run $run): ?Run
+    {
+        $run = $this->store->load($run->id) ?? $run;
+
+        if ($run->isFinished()) {
+            return null;
+        }
+
+        $stop = Stopping::allowed($run) ? Stopping::pending($this->store->dir(), $run->id) : Stopping::close($this->store->dir(), $run->id);
+
+        if ($stop !== null && (Stopping::allowed($run) || ($run->phase === 'apply' && $run->total() === 0))) {
+            return Stopping::stop($this->translator, $this->store, $run, $stop['name'], $stop['base']);
+        }
+
+        return null;
+    }
+
+    /**
      * Re-read inside the lock. Between loading it above and taking the lock,
      * another driver may have finished a step — carrying on from the stale
      * copy would repeat that item.
@@ -222,26 +245,6 @@ class StepRunner
      * doItem must be idempotent: repeating work is recoverable, skipping
      * it silently is not.
      */
-    /** Stop pressed while a step held the lock: honoured here, between items. */
-    protected function stopIfRequested(Run $run): ?Run
-    {
-        $stop = Stopping::pending($this->store->dir(), $run->id);
-
-        if ($stop === null) {
-            return null;
-        }
-
-        $run = $this->store->load($run->id) ?? $run;
-
-        if (Stopping::allowed($run)) {
-            return Stopping::stop($this->translator, $this->store, $run, $stop['name'], $stop['base']);
-        }
-
-        @unlink($this->store->dir()."/{$run->id}/".Stopping::FILE);
-
-        return null;
-    }
-
     protected function work(Run $run): Run
     {
         $id = $run->id;

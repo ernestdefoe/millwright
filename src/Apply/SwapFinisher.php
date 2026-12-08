@@ -2,7 +2,6 @@
 
 namespace ErnestDefoe\Millwright\Apply;
 
-use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Plan\Change;
 use ErnestDefoe\Millwright\Run\Reverted;
 use ErnestDefoe\Millwright\Work\Registrar;
@@ -88,16 +87,10 @@ class SwapFinisher
             throw $e;
         } catch (Throwable $e) {
             if ($this->bridgeStarted()) {
-                // Restore refused before moving anything: the next request must
-                // finish forwards, never put the old files over the migrated database.
-                if ($e instanceof RefusedException) {
-                    Swapping::forward($this->translator, $this->vendorDir);
-                }
-
                 throw $e;
             }
 
-            throw new Reverted($e->getMessage(), $this->putBack());
+            throw new Reverted($e->getMessage(), $this->putBack($plan));
         }
     }
 
@@ -138,11 +131,13 @@ class SwapFinisher
      * back from the run's copies, then the autoloader rebuilt for them. Never
      * after the core bridge has started: that is Restore's job.
      *
+     * @param list<Change> $plan
      * @return list<string> what was put back
      */
-    public function putBack(): array
+    public function putBack(array $plan): array
     {
         Swapping::back($this->translator, $this->vendorDir);
+        $this->swapper->guard($plan);
         $undone = $this->rollback->run();
 
         try {

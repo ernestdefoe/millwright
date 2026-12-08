@@ -65,12 +65,13 @@ class Finaliser
      * migrate` runs fresh, on the new code; where it cannot, Flarum's own
      * updater is asked to (see FlarumUpdater). If neither works, this request
      * undoes the update before it ends, because no later one could.
-     */
-    /**
+     *
      * @param \Closure(): string|null $inside more work that must succeed for the bridge to count, run in its
      *        try so a failure is put back with everything else (a hand-over's finish: HandOverFinish)
+     * @param \Closure(): void|null $guard withdraws the plan's autoload.files entries before Restore moves
+     *        files back, as the swap did before moving them (Swapper::guard())
      */
-    public function bridgeCore(?\Closure $inside = null): string
+    public function bridgeCore(?\Closure $inside = null, ?\Closure $guard = null): string
     {
         $run = $this->run;
         $ledger = new MigrationLedger($run->translator, $run->workDir);
@@ -149,7 +150,13 @@ class Finaliser
              * leaves it `forward`: the forum stays on the new files, behind the
              * guard, and nothing later puts the old core over the migrated database.
              */
-            $done = $restore->run(fn () => Swapping::back($run->translator, $run->vendor()));
+            $done = $restore->run(function () use ($run, $guard): void {
+                Swapping::back($run->translator, $run->vendor());
+
+                if ($guard !== null) {
+                    $guard();
+                }
+            });
 
             throw new Reverted(
                 $run->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed_undone', ['error' => $e->getMessage()]).($done['note'] !== null ? ' '.$done['note'] : '').$unrecorded,
@@ -162,14 +169,17 @@ class Finaliser
     protected function migrateCore(): ?string
     {
         $run = $this->run;
-        (new Opcache($run->translator))->clear();
 
         if ($run->composer->canSpawn()) {
             if (! $run->registrar()->isRegistered()) {
                 $run->registrar()->register();
             }
+            // A new process: it compiles the new files itself.
             $this->flarum('migrate');
         } else {
+            // Flarum's updater answers from a web worker sharing this worker's
+            // compiled code, which must be the new core's before it is asked.
+            (new Opcache($run->translator))->clear();
             (new FlarumUpdater($run->translator, $this->http, $run->siteUrl, $run->storagePath))->migrate();
         }
 

@@ -100,6 +100,30 @@ class CoreBridgeTest extends TestCase
         $this->assertSame([['migration' => '2026_07_23_000000_add_email_bounce_to_users', 'extension' => null]], (new MigrationLedger(EnglishTranslator::make(), $this->dir.'/work'))->ran());
     }
 
+    /** The bridge's Restore moves the files back after registration, so the plan's entries are withdrawn first, as the swap did. */
+    public function test_a_failed_bridge_guards_the_autoloader_before_it_moves_core_back(): void
+    {
+        $this->forum(recorded: '2.0.0-rc.8', onDisk: '2.0.0');
+        @mkdir($this->dir.'/storage', 0775, true);
+        Swapping::begin(EnglishTranslator::make(), $this->dir.'/project/vendor', $this->dir.'/storage', 'work');
+        file_put_contents($this->dir.'/work/journal.jsonl', '');
+        file_put_contents($this->dir.'/work/composer.lock.before', '{}');
+        @mkdir($this->dir.'/project/vendor/composer', 0775, true);
+        $migrator = new \Flarum\Database\Migrator($this->createStub(\Flarum\Database\MigrationRepositoryInterface::class), $this->db, new \Illuminate\Filesystem\Filesystem());
+        $forum = new \ErnestDefoe\Millwright\Work\Forum($this->db, $migrator, $this->createStub(\Flarum\Extension\ExtensionManager::class), new \Psr\Log\NullLogger(), new Container(), $this->settings ?? new MigrateDropsMissing([]));
+        $guarded = null;
+
+        try {
+            $this->bridge($forum, $this->dir.'/storage', function () use (&$guarded): void {
+                $guarded = Swapping::read($this->dir.'/project/vendor')['direction'] ?? null;
+            });
+            $this->fail('the bridge cannot migrate this bare project');
+        } catch (\ErnestDefoe\Millwright\Run\Reverted) {
+        }
+
+        $this->assertSame(Swapping::BACK, $guarded, 'the guard did not run once the put-back was decided, before the files moved');
+    }
+
     /**
      * Restore refuses when a migration the bridge ran has no down step, and
      * moves nothing. The marker stays `forward`, so neither the next request
@@ -156,7 +180,7 @@ class CoreBridgeTest extends TestCase
         $this->db = $db;
     }
 
-    private function bridge(?\ErnestDefoe\Millwright\Work\Forum $forum = null, string $storage = ''): string
+    private function bridge(?\ErnestDefoe\Millwright\Work\Forum $forum = null, string $storage = '', ?\Closure $guard = null): string
     {
         $php = new PhpBinary(EnglishTranslator::make(), PHP_BINARY, null, '', null, PHP_BINARY, 'cli', '');
 
@@ -170,7 +194,7 @@ class CoreBridgeTest extends TestCase
         $http = new \GuzzleHttp\Client();
         $planner = new Planner($run);
 
-        return (new Finaliser($run, $planner, new SiteCheck($run, $http), $http))->bridgeCore();
+        return (new Finaliser($run, $planner, new SiteCheck($run, $http), $http))->bridgeCore(null, $guard);
     }
 }
 

@@ -197,7 +197,7 @@ class ComposerSteps implements Steps
         }
 
         if ((Swapping::read($vendor)['direction'] ?? null) === Swapping::BACK) {
-            throw new Reverted($run->translator->trans('ernestdefoe-millwright.api.run.put_back_resumed'), $finisher->putBack());
+            throw new Reverted($run->translator->trans('ernestdefoe-millwright.api.run.put_back_resumed'), $finisher->putBack($plan));
         }
 
         // Before anything moves: an extension that would break on the new Flarum stops the run here.
@@ -271,12 +271,12 @@ class ComposerSteps implements Steps
             return null;
         }
 
-        return function () use ($core, $handOver): string {
+        return function () use ($core, $handOver, $plan): string {
             $handOverNotes = $handOver ? fn (): string => $this->handOver() : null;
 
             // A hand-over finishes inside the bridge: if it cannot, the bridge puts everything back.
             if ($core) {
-                return $this->finaliser->bridgeCore($handOverNotes);
+                return $this->finaliser->bridgeCore($handOverNotes, fn () => (new Swapper($this->run->translator, $this->applier, $this->run->journal, $this->run->vendor()))->guard($plan));
             }
 
             return $handOverNotes !== null ? $handOverNotes() : '';

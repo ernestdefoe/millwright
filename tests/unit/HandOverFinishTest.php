@@ -114,7 +114,7 @@ class HandOverFinishTest extends TestCase
         $steps = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/ComposerSteps.php');
         $bridge = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/Finaliser.php');
 
-        $this->assertStringContainsString('return $this->finaliser->bridgeCore($handOverNotes);', $steps);
+        $this->assertStringContainsString('return $this->finaliser->bridgeCore($handOverNotes, ', $steps);
         $this->assertMatchesRegularExpression('/try \{[\s\S]*?\$inside\(\)[\s\S]*?\} catch \(Throwable \$e\)/', $bridge);
         $finish = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/HandOverFinish.php');
         $this->assertMatchesRegularExpression('/\$this->assertFrontendBuilds\(\);[\s\S]*?self::MARKER/', $finish, 'checked before it is marked finished');
