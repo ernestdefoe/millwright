@@ -13,6 +13,7 @@ use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Run\RunStore;
 use ErnestDefoe\Millwright\Run\Unfinished;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
+use ErnestDefoe\Millwright\Tests\unit\Unreached;
 use ErnestDefoe\Millwright\Work\ComposerRunner;
 use ErnestDefoe\Millwright\Work\ComposerSteps;
 use PHPUnit\Framework\Attributes\DataProvider;

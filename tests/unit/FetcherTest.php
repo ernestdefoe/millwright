@@ -3,6 +3,7 @@
 namespace ErnestDefoe\Millwright\Tests\Unit;
 
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
+use ErnestDefoe\Millwright\Tests\unit\Unreached;
 use ErnestDefoe\Millwright\Work\Fetcher;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;

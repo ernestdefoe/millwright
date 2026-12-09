@@ -12,6 +12,7 @@ use ErnestDefoe\Millwright\Prune\Retention;
 use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Run\RunStore;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
+use ErnestDefoe\Millwright\Tests\unit\Unreached;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 

@@ -7,6 +7,7 @@ use ErnestDefoe\Millwright\Config\JsonFile;
 use ErnestDefoe\Millwright\Config\Repositories;
 use ErnestDefoe\Millwright\Config\Stability;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
+use ErnestDefoe\Millwright\Tests\unit\Unreached;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 

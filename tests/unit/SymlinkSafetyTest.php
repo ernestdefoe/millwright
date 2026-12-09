@@ -7,6 +7,7 @@ use ErnestDefoe\Millwright\Apply\Journal;
 use ErnestDefoe\Millwright\Apply\Rollback;
 use ErnestDefoe\Millwright\Plan\Change;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
+use ErnestDefoe\Millwright\Tests\unit\Unreached;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 

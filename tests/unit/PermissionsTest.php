@@ -6,6 +6,7 @@ use ErnestDefoe\Millwright\Plan\Change;
 use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
 use ErnestDefoe\Millwright\Tests\unit\Fakes;
+use ErnestDefoe\Millwright\Tests\unit\Unreached;
 use ErnestDefoe\Millwright\Work\ComposerStepsFactory;
 use ErnestDefoe\Millwright\Work\Permissions;
 use ErnestDefoe\Millwright\Work\StaleCache;

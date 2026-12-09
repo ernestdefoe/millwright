@@ -11,6 +11,7 @@ use ErnestDefoe\Millwright\Run\StepRunner;
 use ErnestDefoe\Millwright\Run\Steps;
 use ErnestDefoe\Millwright\Run\Stopping;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
+use ErnestDefoe\Millwright\Tests\unit\Unreached;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -230,6 +231,10 @@ class StopContinuationStatusTest extends TestCase
     /** A Stop that cannot be written is not "too late": it says which file it could not write. */
     public function test_a_stop_that_cannot_be_written_says_so_rather_than_too_late(): void
     {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('root ignores directory permissions');
+        }
+
         [$runner] = $this->runner(['plan' => ['resolve'], 'fetch' => ['a'], 'apply' => ['swap']]);
         $runner->begin('r1');
         @mkdir($this->runs().'/r1');
@@ -249,6 +254,10 @@ class StopContinuationStatusTest extends TestCase
     /** A Stop that could not put the manifests back says so, with where the saved copies are. */
     public function test_a_stop_that_cannot_put_the_manifests_back_says_so(): void
     {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('root ignores directory permissions');
+        }
+
         [$runner] = $this->runner(['plan' => ['resolve'], 'fetch' => ['a', 'b'], 'apply' => ['swap']]);
         $runner->begin('r1');
         $runner->step('r1');

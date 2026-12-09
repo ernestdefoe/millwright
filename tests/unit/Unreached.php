@@ -1,6 +1,6 @@
 <?php
 
-namespace ErnestDefoe\Millwright\Tests\Unit;
+namespace ErnestDefoe\Millwright\Tests\unit;
 
 /**
  * Thrown where a test expects an exception and the code under test returned

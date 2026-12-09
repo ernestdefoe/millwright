@@ -10,6 +10,7 @@ use ErnestDefoe\Millwright\Run\Starter;
 use ErnestDefoe\Millwright\Run\StepRunner;
 use ErnestDefoe\Millwright\Run\StepsFactory;
 use ErnestDefoe\Millwright\Tests\unit\EnglishTranslator;
+use ErnestDefoe\Millwright\Tests\unit\Unreached;
 use Flarum\Foundation\Paths;
 use PHPUnit\Framework\TestCase;
 
