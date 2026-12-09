@@ -2,6 +2,7 @@
 
 namespace ErnestDefoe\Millwright\Run;
 
+use ErnestDefoe\Millwright\MillwrightServiceProvider;
 use Flarum\Locale\TranslatorInterface;
 use Flarum\Queue\AbstractJob;
 use Illuminate\Contracts\Queue\Queue;
@@ -69,12 +70,14 @@ class StepJob extends AbstractJob
 
         do {
             /*
-             * Checked before every turn: a page request may have done the swap
-             * while this job slept. After a hand-over this process runs code no
-             * longer on disk, and finalise is the Extension Manager's, driven by
-             * the admin page as after any swap (FreshCode). So it stops, and
-             * queues nothing: a Millwright job taken by a worker started after
-             * the swap fails as an "incomplete class" (dev, 2026-12-06).
+             * Checked before every turn: this job's own last turn, or a page
+             * request while it slept, may have swapped Millwright. This process
+             * then runs code no longer on disk — removed by a hand-over, or
+             * replaced by another version, which it would meet class by class
+             * (edonline, 2026-12-08). The admin page and visitors carry on, each
+             * a request of its own with the new code (FreshCode). So it stops,
+             * and queues nothing: a Millwright job taken by a worker started
+             * after the swap fails as an "incomplete class" (dev, 2026-12-06).
              */
             if ($this->handedOver()) {
                 return;
@@ -123,15 +126,15 @@ class StepJob extends AbstractJob
     }
 
     /**
-     * Whether the swap has removed Millwright, which a hand-over to Flarum's
-     * Extension Manager does. From then on this process is running code that
+     * Whether a swap has removed Millwright (a hand-over to Flarum's Extension
+     * Manager) or replaced it. From then on this process is running code that
      * is no longer on disk.
      *
      * @phpstan-impure the swap can happen between two calls
      */
     protected function handedOver(): bool
     {
-        return ! is_file(__FILE__);
+        return ! is_file(__FILE__) || MillwrightServiceProvider::codeReplaced();
     }
 
     /**

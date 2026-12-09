@@ -257,17 +257,59 @@ PHP
   batch_undo kill
 }
 
+drive_on() { # as the admin page does: ask for the state, and drive on while the run says running (3 rounds at most)
+  local i
+  for i in 1 2 3; do
+    [ "$(api GET state | field run.state)" = running ] || return 0
+    batch_drive 300
+    sleep 5
+  done
+}
+
+mw_version() { x "php -r '\$j=json_decode(file_get_contents(\"vendor/composer/installed.json\"),true); foreach(\$j[\"packages\"] as \$p) if(\$p[\"name\"]===\"ernestdefoe/millwright\") echo \$p[\"version\"];'"; }
+
 selfupdate_scenario() { # the released Millwright updates itself to this tree, through its own admin API
-  local before after st
-  before=$(x "php -r '\$j=json_decode(file_get_contents(\"vendor/composer/installed.json\"),true); foreach(\$j[\"packages\"] as \$p) if(\$p[\"name\"]===\"ernestdefoe/millwright\") echo \$p[\"version\"];'")
+  local before after st started
+  before=$(mw_version)
   KEY=$(api_key)
+
+  # As on edonline 2026-12-08: Millwright in a batch with other packages, driven
+  # by the RELEASED code, then undone by this tree's. Probed past opcache's
+  # revalidate window: a put-back that leaves the newer compiled files cached
+  # fails every boot until it expires.
   probe_start
-  api POST update '{"packages":["ernestdefoe/millwright"]}' >/dev/null
+  api POST update "{\"packages\":$(batch_json | sed 's/^\[/["ernestdefoe\/millwright",/')}" >/dev/null
   batch_drive 300
+  # What the admin page does next: it asks for the state. A run the released
+  # code could not finish is started again there, by this tree, and driven on.
+  drive_on
   probe_stop
-  after=$(x "php -r '\$j=json_decode(file_get_contents(\"vendor/composer/installed.json\"),true); foreach(\$j[\"packages\"] as \$p) if(\$p[\"name\"]===\"ernestdefoe/millwright\") echo \$p[\"version\"];'")
-  st=$(api GET state | field run.state)
-  check "$ENV" "self-update: finished" "$([ "$st" = done ] && echo 1)" "$st $(api GET state | field run.error | cut -c1-160)"
+  st=$(settled_state)
+  # Whether the released worker or a web request reaches Finishing up first is timing: say which, do not judge it.
+  echo "    info: Finishing up $(x "ls storage/millwright/runs/*/finalise.retried >/dev/null 2>&1" && echo 'retried by this tree' || echo 'finished by the released code')"
+
+  check "$ENV" "self-update in a batch: finished" "$([ "$st" = done ] && echo 1)" "$st $(api GET state | field run.error | cut -c1-200) last: $(api GET state | php -r '$j=json_decode(stream_get_contents(STDIN),true); echo substr((string) end($j["run"]["log"]), 0, 160);')"
+  check "$ENV" "self-update in a batch: $before → $SELF_VERSION, 40 on 1.1.0" "$([ "$(mw_version)" = "$SELF_VERSION" ] && [ "$(batch_at 1.1.0)" = "$BATCH_N" ] && echo 1)" "now $(mw_version), $(batch_at 1.1.0) of $BATCH_N"
+  check "$ENV" "self-update in a batch: no 500" "$([ "$(probe_count 500)" = 0 ] && echo 1)" "$(probe_count 500)×500 while it ran"
+
+  probe_start
+  st=$(api POST rollback '{}' | field run.state)
+  api GET state >/dev/null
+  sleep 75
+  probe_stop
+  check "$ENV" "self-update undone: back on $before" "$([ "$st" = rolled-back ] && [ "$(mw_version)" = "$before" ] && [ "$(batch_at 1.0.0)" = "$BATCH_N" ] && echo 1)" "$st, now $(mw_version), $(batch_at 1.0.0) of $BATCH_N on 1.0.0"
+  check "$ENV" "self-update undone: no 500 for 75s" "$([ "$(probe_count 500)" = 0 ] && [ "$(code /)" = 200 ] && echo 1)" "$(probe_count 500)×500, home $(code /)"
+  x "grep -h 'flarum.ERROR' storage/logs/flarum-*.log 2>/dev/null | cut -c35-260 | sort | uniq -c | sort -rn | head -8" | sed 's/^/    log: /'
+
+  # Alone, so the batch scenarios that follow run on this tree.
+  probe_start
+  started=$(api POST update '{"packages":["ernestdefoe/millwright"]}' | cut -c1-200)
+  batch_drive 300
+  drive_on
+  probe_stop
+  after=$(mw_version)
+  st=$(settled_state)
+  check "$ENV" "self-update: finished" "$([ "$st" = done ] && echo 1)" "$st $(api GET state | field run.error | cut -c1-160) (start: $started)"
   check "$ENV" "self-update: $before → $SELF_VERSION" "$([ "$after" = "$SELF_VERSION" ] && echo 1)" "now $after"
   check "$ENV" "self-update: site answers" "$([ "$(code /)" = 200 ] && echo 1)" "home $(code /), $(probe_count 500)×500 while it ran"
 }

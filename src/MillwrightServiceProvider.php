@@ -20,14 +20,41 @@ use Psr\Log\LoggerInterface;
 
 class MillwrightServiceProvider extends AbstractServiceProvider
 {
+    /** This file's inode when this process loaded it: see codeReplaced(). */
+    protected static ?int $loadedAs = null;
+
     public function register(): void
     {
+        self::$loadedAs ??= (@fileinode(__FILE__) ?: null);
         $this->honourWebReset();
         $this->registerRuns();
         $this->registerSteps();
         $this->registerHttp();
         $this->registerSite();
         $this->registerComposerConfig();
+    }
+
+    /**
+     * Whether Millwright on disk is no longer the copy this process loaded:
+     * a swap updated or removed it, or a put-back replaced it. Every swap and
+     * put-back moves whole folders, so this file is then another file.
+     *
+     * A long-lived process (a queue worker) must stop driving a run then. It
+     * keeps the old classes it has and reads new ones from disk as it meets
+     * them: a 1.25.12 worker swapped itself for 1.26.0 and failed at the next
+     * step on a constructor that had grown an argument (edonline, 2026-12-08).
+     *
+     * @phpstan-impure the swap can happen between two calls
+     */
+    public static function codeReplaced(): bool
+    {
+        if (self::$loadedAs === null) {
+            return false;
+        }
+
+        clearstatcache(true, __FILE__);
+
+        return @fileinode(__FILE__) !== self::$loadedAs;
     }
 
     /** Continuation, when a run is waiting for a driver. One stat per web request otherwise. */

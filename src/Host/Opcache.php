@@ -174,6 +174,29 @@ class Opcache
         return ['done' => true, 'why' => $this->translator->trans('ernestdefoe-millwright.api.opcache.cleared')];
     }
 
+    /**
+     * Drop the compiled copy of every PHP file under $dir, at once.
+     *
+     * For a folder this process just moved into place, either way. Unlike a
+     * reset it takes effect for the very next request, and it needs no
+     * permission a reset might lack. A put-back that skipped it left the newer
+     * version's compiled extend.php and service provider in the cache, and
+     * with timestamps checked every 60 seconds every page failed to boot on a
+     * class the restored version never had (edonline, 2026-12-08).
+     */
+    public static function forgetTree(string $dir): void
+    {
+        if (! function_exists('opcache_invalidate') || ! (bool) @ini_get('opcache.enable') || ! is_dir($dir)) {
+            return;
+        }
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->isFile() && $file->getExtension() === 'php') {
+                @opcache_invalidate($file->getPathname(), true);
+            }
+        }
+    }
+
     /** A reset has been asked for and not happened yet: the cache is bypassed meanwhile. */
     protected function resetPending(): bool
     {

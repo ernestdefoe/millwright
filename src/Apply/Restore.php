@@ -3,6 +3,7 @@
 namespace ErnestDefoe\Millwright\Apply;
 
 use ErnestDefoe\Millwright\Host\Opcache;
+use ErnestDefoe\Millwright\Plan\Change;
 use ErnestDefoe\Millwright\Work\ComposerRunner;
 use ErnestDefoe\Millwright\Work\FlarumCommand;
 use ErnestDefoe\Millwright\Work\Forum;
@@ -74,48 +75,143 @@ class Restore
             $beforeFiles();
         }
 
-        $undone = array_merge($pending ? [$this->translator->trans('ernestdefoe-millwright.api.restore.migrations_queued')] : [], (new Rollback(
-            $this->translator,
-            $this->vendorPath,
-            $this->trashPath,
-            $this->journal,
-            $this->basePath,
-            $this->workDirRoot
-        ))->run());
+        $refreshed = false;
+        $guarded = $this->guard();
 
-        $note = null;
+        try {
+            $undone = array_merge($pending ? [$this->translator->trans('ernestdefoe-millwright.api.restore.migrations_queued')] : [], (new Rollback(
+                $this->translator,
+                $this->vendorPath,
+                $this->trashPath,
+                $this->journal,
+                $this->basePath,
+                $this->workDirRoot
+            ))->run());
 
-        if ($undone !== []) {
-            try {
-                // Record first, or `install` re-extracts the packages just
-                // put back — with a Composer that lives in this same vendor/,
-                // which is how an update took wowcraft.online down. Synced
-                // from the restored lock, install only rebuilds the autoloader.
-                (new InstalledRecord($this->translator, $this->basePath))->syncFromLock();
+            $note = null;
 
-                $result = $this->composer->run(['install', '--no-scripts']);
-
-                if ($result['code'] === 0) {
-                    $undone[] = $this->translator->trans('ernestdefoe-millwright.api.restore.record_put_back');
-                } else {
-                    $note = $this->translator->trans('ernestdefoe-millwright.api.restore.record_failed');
-                }
-            } catch (Throwable $e) {
-                $note = $this->translator->trans('ernestdefoe-millwright.api.restore.composer_failed', ['error' => $e->getMessage()]);
+            if ($undone !== []) {
+                $note = $this->rebuildRecord($undone);
             }
 
-            // Composer could not rebuild: the copy taken before the swap describes exactly the restored tree.
-            if ($note !== null && AutoloaderCopy::putBack($this->vendorPath, $this->workDirRoot)) {
-                $undone[] = $this->translator->trans('ernestdefoe-millwright.api.restore.record_from_copy');
-                $note = null;
+            if ($guarded) {
+                $this->unguard();
+                $guarded = false;
+            }
+
+            if ($undone !== [] && $note === null) {
+                $note = $this->refresh($undone);
+                $refreshed = $note === null && is_file($this->basePath.'/flarum');
+            }
+        } finally {
+            /*
+             * The web server's compiled code, whatever happened above — and
+             * above all when something failed after files had moved. Without
+             * it, Flarum-in-a-box (2026-10-07) kept serving the newer version's
+             * extend.php after the files were put back, and on edonline
+             * (2026-12-08) an undo that died halfway left the newer service
+             * provider compiled: every page failed to boot on a class the
+             * restored version never had, until opcache re-read the file.
+             */
+            $cache = (new Opcache($this->translator))->clear();
+
+            if ($guarded) {
+                $this->unguard();
             }
         }
 
-        if ($undone !== [] && $note === null) {
-            $note = $this->refresh($undone);
+        if ($refreshed) {
+            $undone[] = $cache['why'];
         }
 
         return ['undone' => $undone, 'note' => $note];
+    }
+
+    /**
+     * Requests wait while the files go back, as they do while a swap moves them.
+     *
+     * Between the first package put back and Composer's rebuild, vendor/ is
+     * behind the class map: a package whose new version renamed a namespace
+     * fails to boot, and so does every page. An undo with no guard answered
+     * 500s for seconds (env matrix, 2026-12-08). The marker sends requests to
+     * "being updated" instead, and a process killed mid-way leaves it for the
+     * next request to finish the put-back (Run\Unfinished).
+     *
+     * Only when nothing guards the tree already: the core bridge's own
+     * put-back runs inside its swap's guard, which its swap takes down.
+     *
+     * @return bool whether this raised the guard
+     */
+    protected function guard(): bool
+    {
+        if ($this->storagePath === '' || Swapping::present($this->vendorPath)) {
+            return false;
+        }
+
+        $plan = [];
+        foreach ($this->journal->entries() as $entry) {
+            if (isset($entry['change'])) {
+                $plan[] = Change::fromArray((array) $entry['change']);
+            }
+        }
+
+        if ($plan === []) {
+            return false;   // only the manifests go back: nothing moves under a request
+        }
+
+        Swapping::begin($this->translator, $this->vendorPath, $this->storagePath, basename($this->workDirRoot), Swapping::BACK);
+        (new Swapper($this->translator, new Applier($this->translator, $this->vendorPath, $this->workDirRoot.'/staging', $this->trashPath, $this->journal), $this->journal, $this->vendorPath))->guard($plan);
+
+        return true;
+    }
+
+    /**
+     * Once Composer's record matches the tree again. The compiled class map
+     * goes first: an FPM worker still holding the newer one would answer
+     * "class not found" the moment the marker is gone.
+     */
+    protected function unguard(): void
+    {
+        Opcache::forgetTree(rtrim($this->vendorPath, '/').'/composer');
+        @unlink(rtrim($this->vendorPath, '/').'/'.Swapper::EARLY_COPY);
+        Swapping::end($this->translator, $this->vendorPath);
+    }
+
+    /**
+     * Composer's record and class map for the tree just put back: the note
+     * when neither Composer nor the copy taken before the swap could do it.
+     *
+     * @param list<string> $undone appended to as each one succeeds
+     */
+    protected function rebuildRecord(array &$undone): ?string
+    {
+        $note = null;
+
+        try {
+            // Record first, or `install` re-extracts the packages just
+            // put back — with a Composer that lives in this same vendor/,
+            // which is how an update took wowcraft.online down. Synced
+            // from the restored lock, install only rebuilds the autoloader.
+            (new InstalledRecord($this->translator, $this->basePath))->syncFromLock();
+
+            $result = $this->composer->run(['install', '--no-scripts']);
+
+            if ($result['code'] === 0) {
+                $undone[] = $this->translator->trans('ernestdefoe-millwright.api.restore.record_put_back');
+            } else {
+                $note = $this->translator->trans('ernestdefoe-millwright.api.restore.record_failed');
+            }
+        } catch (Throwable $e) {
+            $note = $this->translator->trans('ernestdefoe-millwright.api.restore.composer_failed', ['error' => $e->getMessage()]);
+        }
+
+        // Composer could not rebuild: the copy taken before the swap describes exactly the restored tree.
+        if ($note !== null && AutoloaderCopy::putBack($this->vendorPath, $this->workDirRoot)) {
+            $undone[] = $this->translator->trans('ernestdefoe-millwright.api.restore.record_from_copy');
+            $note = null;
+        }
+
+        return $note;
     }
 
     /**
@@ -177,15 +273,7 @@ class Restore
 
         $undone[] = $this->translator->trans('ernestdefoe-millwright.api.restore.assets_rebuilt');
 
-        /*
-         * And the web server's compiled-code cache, as an update's finish
-         * does. Without it, Flarum-in-a-box (2026-10-07) kept serving the
-         * newer version's extend.php after the files were put back: every page
-         * 500'd on a class the restored version never had, until PHP-FPM was
-         * restarted by hand.
-         */
-        $undone[] = (new Opcache($this->translator))->clear()['why'];
-
+        // And the web server's compiled code, as an update's finish does: run() clears it.
         return null;
     }
 }

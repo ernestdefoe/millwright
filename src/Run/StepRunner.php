@@ -3,6 +3,7 @@
 namespace ErnestDefoe\Millwright\Run;
 
 use ErnestDefoe\Millwright\Exception\RefusedException;
+use ErnestDefoe\Millwright\Host\EarlyTranslator;
 use Flarum\Locale\TranslatorInterface;
 use Throwable;
 
@@ -31,6 +32,9 @@ use Throwable;
  */
 class StepRunner
 {
+    /** In the run's folder once Finishing up has been retried: never twice. */
+    public const FINALISE_RETRIED = 'finalise.retried';
+
     /**
      * True when the last call to step() did nothing because another driver was
      * already working on the run. Not an error — the caller should report it and
@@ -205,6 +209,61 @@ class StepRunner
         }
 
         return $handle;
+    }
+
+    /**
+     * Start Finishing up again, once, for a run that replaced Millwright and
+     * failed in that phase.
+     *
+     * The process that swaps Millwright still holds the old version's
+     * classes. Up to 1.26.0 a queue worker carried on into Finishing up
+     * anyway, met the new version's classes on disk one by one, and failed on
+     * the first changed constructor (edonline, 2026-12-08: 1.25.12 to 1.26.0,
+     * "3 passed and exactly 4 expected"). Every file was in place; only the
+     * old code could not finish. This version can, and every step of that
+     * phase is safe to repeat: `millwright:update --resume` does the same.
+     *
+     * @return bool whether it was started again
+     */
+    public function retryFinaliseOnce(string $id): bool
+    {
+        $run = $this->store->load($id);
+        $dir = $this->store->dir().'/'.basename($id);
+
+        if ($run === null || $run->state !== Run::FAILED || $run->phase !== 'finalise'
+            || is_file($dir.'/'.self::FINALISE_RETRIED) || ! Continuation::replacesItself($dir.'/plan.json')) {
+            return false;
+        }
+
+        $lock = $this->acquire($id);
+
+        if ($lock === null) {
+            return false;
+        }
+
+        try {
+            // Read again under the lock: an undo may have finished meanwhile.
+            $run = $this->store->load($id);
+
+            if ($run === null || $run->state !== Run::FAILED || $run->phase !== 'finalise' || @file_put_contents($dir.'/'.self::FINALISE_RETRIED, (string) time()) === false) {
+                return false;
+            }
+
+            $key = 'ernestdefoe-millwright.api.run.retrying_finalise';
+            $note = $this->translator->trans($key, ['error' => (string) $run->error]);
+
+            // The forum's strings are still the older version's until this phase clears the caches.
+            if ($note === $key) {
+                $note = EarlyTranslator::make()->trans($key, ['error' => (string) $run->error]);
+            }
+
+            $this->store->save($run->retryingFinalise($this->now(), $note));
+
+            return true;
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
     }
 
     /**

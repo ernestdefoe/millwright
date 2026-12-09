@@ -21,6 +21,7 @@
 #   options: --only fiab,zip   --keep   --package acpl/mobile-tab --from 2.0.0-beta.12
 #            --batch  (40 extensions at once instead: see batch.sh)
 #            --self-update  (with --batch: start on Packagist's Millwright and update it to this tree first)
+#            --self-from v1.25.12  (the same, from that release: the one a live forum still runs)
 #            --constraint '*'  (the requirement left in composer.json; default '>=<from>')
 #            --zip-url <url>   (default: the newest 2.x package Flarum publishes)
 #
@@ -41,6 +42,7 @@ CODE=""
 REMOTE=""
 BATCH=0
 SELF_UPDATE=0
+SELF_FROM=""                     # --self-from: the released Millwright the self-update starts from (default: Packagist's newest)
 SELF_VERSION=1.26.1   # must be newer than the Millwright release on Packagist the self-update starts from
 
 while [ $# -gt 0 ]; do
@@ -50,6 +52,7 @@ while [ $# -gt 0 ]; do
     --keep)    KEEP=1 ;;
     --batch)   BATCH=1 ;;
     --self-update) SELF_UPDATE=1 ;;
+    --self-from) SELF_FROM=$2; SELF_UPDATE=1; shift ;;
     --package) PKG=$2; shift ;;
     --from)    FROM=$2; shift ;;
     --constraint) CONSTRAINT=$2; shift ;;
@@ -79,6 +82,7 @@ if [ -n "$REMOTE" ]; then
   [ "$KEEP" = 1 ] && args="$args --keep"
   [ "$BATCH" = 1 ] && args="$args --batch"
   [ "$SELF_UPDATE" = 1 ] && args="$args --self-update"
+  [ -n "$SELF_FROM" ] && args="$args --self-from $SELF_FROM"
   [ -n "$ZIP_URL" ] && args="$args --zip-url $ZIP_URL"
   # Quoted for the remote shell: an unquoted '*' would expand there.
   [ -n "$CONSTRAINT" ] && args="$args --constraint $(printf %q "$CONSTRAINT")"
@@ -169,7 +173,8 @@ plant_root_cache() {
 
 install_millwright() { # composer command prefix
   local composer="$1"
-  x "COMPOSER_MEMORY_LIMIT=-1 $composer require ernestdefoe/millwright $PKG:$FROM -q --no-interaction" >/dev/null 2>&1
+  x "COMPOSER_MEMORY_LIMIT=-1 $composer require ernestdefoe/millwright${SELF_FROM:+:$SELF_FROM} $PKG:$FROM -q --no-interaction" >/dev/null 2>&1
+  [ -n "$SELF_FROM" ] && x "$composer require 'ernestdefoe/millwright:*' --no-update -q" >/dev/null 2>&1
   # Loosen the pin so the update has somewhere to go. `--constraint '*'` is
   # what most extensions' install instructions tell people to run.
   x "COMPOSER_MEMORY_LIMIT=-1 $composer require '$PKG:${CONSTRAINT:->=$FROM}' --no-update -q" >/dev/null 2>&1

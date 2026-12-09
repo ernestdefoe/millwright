@@ -137,7 +137,15 @@ class RunStore
     {
         $pointer = StateFile::read(rtrim($this->dir, '/').'/latest');
 
-        if (is_string($pointer['id'] ?? null) && preg_match('/^[A-Za-z0-9_-]{1,64}$/', $pointer['id']) && ($run = $this->load($pointer['id'])) !== null) {
+        /*
+         * Only while no newer record exists. Releases up to 1.25.13 never move
+         * the pointer: after an undo put one back, the run it started next was
+         * invisible here once this version returned, and the page showed the
+         * undone run instead (env matrix, 2026-12-08). Run ids start with the
+         * time they began, so the names alone say which is newest.
+         */
+        if (is_string($pointer['id'] ?? null) && preg_match('/^[A-Za-z0-9_-]{1,64}$/', $pointer['id'])
+            && $pointer['id'] === $this->newestId() && ($run = $this->load($pointer['id'])) !== null) {
             return $run;
         }
 
@@ -150,6 +158,14 @@ class RunStore
         }
 
         return $runs[0] ?? null;
+    }
+
+    /** The newest record's id by name: no record is read. */
+    protected function newestId(): ?string
+    {
+        $names = glob(rtrim($this->dir, '/').'/*.json') ?: [];
+
+        return $names === [] ? null : basename((string) max($names), '.json');
     }
 
     /** @return list<Run> newest first */

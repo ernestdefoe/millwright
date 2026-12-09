@@ -29,7 +29,7 @@ class Swapping
         return rtrim($vendorDir, '/').'/'.self::FILE;
     }
 
-    public static function begin(TranslatorInterface $translator, string $vendorDir, string $storage, string $runId): void
+    public static function begin(TranslatorInterface $translator, string $vendorDir, string $storage, string $runId, string $direction = self::FORWARD): void
     {
         /*
          * A failure recorded for an earlier swap says nothing about this one.
@@ -41,7 +41,7 @@ class Swapping
             @unlink($flag);
         }
 
-        self::write($translator, $vendorDir, ['run' => $runId, 'storage' => $storage, 'direction' => self::FORWARD, 'since' => time()]);
+        self::write($translator, $vendorDir, ['run' => $runId, 'storage' => $storage, 'direction' => $direction, 'since' => time()]);
     }
 
     /** Persisted before the first package is put back. */

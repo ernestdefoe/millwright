@@ -2,6 +2,7 @@
 
 namespace ErnestDefoe\Millwright\Apply;
 
+use ErnestDefoe\Millwright\Host\Opcache;
 use ErnestDefoe\Millwright\Plan\Change;
 use ErnestDefoe\Millwright\Work\AutoloadFiles;
 use Flarum\Locale\TranslatorInterface;
@@ -137,24 +138,8 @@ class Swapper
      */
     protected function forgetCompiled(array $plan): void
     {
-        if (! function_exists('opcache_invalidate') || ! (bool) @ini_get('opcache.enable')) {
-            return;
-        }
-
         foreach ($plan as $change) {
-            $dir = rtrim($this->vendorDir, '/').'/'.$change->relativePath();
-
-            if (! is_dir($dir)) {
-                continue;
-            }
-
-            $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
-
-            foreach ($files as $file) {
-                if ($file->isFile() && $file->getExtension() === 'php') {
-                    @opcache_invalidate($file->getPathname(), true);
-                }
-            }
+            Opcache::forgetTree(rtrim($this->vendorDir, '/').'/'.$change->relativePath());
         }
     }
 

@@ -3,6 +3,7 @@
 namespace ErnestDefoe\Millwright\Run;
 
 use ErnestDefoe\Millwright\Host\StateFile;
+use ErnestDefoe\Millwright\MillwrightServiceProvider;
 use ErnestDefoe\Millwright\Work\InProcess;
 use Psr\Log\LoggerInterface;
 
@@ -116,13 +117,13 @@ class Continuation
 
             // After Millwright replaced itself this process holds the old classes:
             // Finishing up goes to the next request, as millwright:update hands off.
-            if ($run->phase === 'finalise' && $runsDir !== null && self::replacesItself("$runsDir/$id/plan.json")) {
+            if (MillwrightServiceProvider::codeReplaced() || ($run->phase === 'finalise' && $runsDir !== null && self::replacesItself("$runsDir/$id/plan.json"))) {
                 return;
             }
         } while (time() < $until);
     }
 
-    protected static function replacesItself(string $planFile): bool
+    public static function replacesItself(string $planFile): bool
     {
         $plan = json_decode((string) @file_get_contents($planFile), true);
 

@@ -2,6 +2,7 @@
 
 namespace ErnestDefoe\Millwright\Apply;
 
+use ErnestDefoe\Millwright\Host\Opcache;
 use ErnestDefoe\Millwright\Plan\Change;
 use Flarum\Locale\TranslatorInterface;
 use RuntimeException;
@@ -61,6 +62,20 @@ class Rollback
          */
         $entries = $this->journal->entries();
         $undone = [];
+
+        /*
+         * Before the first move, as before a swap: once Millwright itself is put
+         * back, a class this request has not met yet is the OTHER version's file.
+         * 1.26.0's undo put 1.25.12 back, then reached for its own AutoloaderCopy,
+         * which 1.25.12 does not have; it died before clearing the compiled code,
+         * and no page booted for a minute (edonline, 2026-12-08).
+         */
+        foreach ($entries as $entry) {
+            if (($entry['change']['package'] ?? null) === Swapper::OWN_PACKAGE) {
+                SwapFinisher::preload();
+                break;
+            }
+        }
 
         // Backwards: the last thing done is the first thing undone.
         foreach (array_reverse($entries) as $entry) {
@@ -143,6 +158,8 @@ class Rollback
         // A marker from the betas names no source, and they wrote one on forward copies
         // from staging too: it is the stash's copy only if what is left of the stash matches it.
         if (Tree::finishMove($stash, $live, fn (): bool => $this->holds($live, $stash))) {
+            Opcache::forgetTree($live);
+
             return;
         }
 
@@ -171,6 +188,9 @@ class Rollback
         if (! Tree::move($stash, $live)) {
             throw new RuntimeException($this->translator->trans('ernestdefoe-millwright.api.rollback.restore_failed', ['from' => $stash, 'to' => $live]));
         }
+
+        // The swap dropped the new version's compiled files; the put-back must drop them too.
+        Opcache::forgetTree($live);
     }
 
     /** Whether every file left in $part is in $whole, the same. */

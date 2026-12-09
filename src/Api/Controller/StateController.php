@@ -6,6 +6,7 @@ use ErnestDefoe\Millwright\Host\Capability;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Plan\Repin;
 use ErnestDefoe\Millwright\Run\RunStore;
+use ErnestDefoe\Millwright\Run\StepRunner;
 use ErnestDefoe\Millwright\Work\Forum;
 use ErnestDefoe\Millwright\Work\PendingUndo;
 use ErnestDefoe\Millwright\Work\UpdateCheck;
@@ -25,10 +26,13 @@ use Psr\Http\Server\RequestHandlerInterface;
  * and never repairs anything. Mixing "tell me the state" with "make something
  * happen" is how a page refresh ends up starting a second update.
  *
- * One thing it does finish, because the admin already asked for it: the
+ * Two things it does finish, because the admin already asked for them: the
  * database half of an undo, which has to run on a request booted after the
  * files were put back (see PendingUndo), and this is the request the page
- * always makes next.
+ * always makes next; and, once, Finishing up after an update that replaced
+ * Millwright failed there in a process that still had the old code (see
+ * StepRunner::retryFinaliseOnce). That only marks the run as running again:
+ * the page's own steps, or visitors (Continuation), carry it on.
  */
 class StateController implements RequestHandlerInterface
 {
@@ -40,6 +44,7 @@ class StateController implements RequestHandlerInterface
         protected Forum $forum,
         protected UpdateCheck $check,
         protected Capability $capability,
+        protected StepRunner $runner,
     ) {
     }
 
@@ -48,6 +53,11 @@ class StateController implements RequestHandlerInterface
         RequestUtil::getActor($request)->assertAdmin();
 
         $run = $this->runs->latest();
+
+        if ($run !== null && $this->runner->retryFinaliseOnce($run->id)) {
+            $run = $this->runs->load($run->id);
+        }
+
         $undoError = PendingUndo::finish($this->translator, $run, $this->paths, $this->forum);
 
         // Read once for the update check and the cards alike: this is polled.
