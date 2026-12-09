@@ -125,14 +125,20 @@ class Continuation
 
     public static function replacesItself(string $planFile): bool
     {
+        return self::ownTarget($planFile) !== null;
+    }
+
+    /** The version the plan moves Millwright to, or null when it leaves Millwright alone. */
+    public static function ownTarget(string $planFile): ?string
+    {
         $plan = json_decode((string) @file_get_contents($planFile), true);
 
         foreach ((array) (is_array($plan) ? ($plan['changes'] ?? []) : []) as $change) {
             if (is_array($change) && ($change['package'] ?? null) === \ErnestDefoe\Millwright\Apply\Swapper::OWN_PACKAGE) {
-                return true;
+                return (string) ($change['to'] ?? '');
             }
         }
 
-        return false;
+        return null;
     }
 }

@@ -2,6 +2,7 @@
 
 namespace ErnestDefoe\Millwright\Run;
 
+use ErnestDefoe\Millwright\Apply\Swapper;
 use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Host\EarlyTranslator;
 use Flarum\Locale\TranslatorInterface;
@@ -230,8 +231,16 @@ class StepRunner
         $run = $this->store->load($id);
         $dir = $this->store->dir().'/'.basename($id);
 
+        $target = Continuation::ownTarget($dir.'/plan.json');
+
+        /*
+         * Only while that run's Millwright is the one installed. An undo that
+         * died before recording itself leaves the run "failed" over a tree that
+         * is already put back (edonline, 2026-12-08); finishing it would act on
+         * the wrong tree.
+         */
         if ($run === null || $run->state !== Run::FAILED || $run->phase !== 'finalise'
-            || is_file($dir.'/'.self::FINALISE_RETRIED) || ! Continuation::replacesItself($dir.'/plan.json')) {
+            || is_file($dir.'/'.self::FINALISE_RETRIED) || $target === null || ltrim($target, 'v') !== ltrim((string) $this->installedVersion(), 'v')) {
             return false;
         }
 
@@ -264,6 +273,12 @@ class StepRunner
             flock($lock, LOCK_UN);
             fclose($lock);
         }
+    }
+
+    /** The Millwright version Composer records as installed: read fresh by every request. */
+    protected function installedVersion(): ?string
+    {
+        return \Composer\InstalledVersions::isInstalled(Swapper::OWN_PACKAGE) ? \Composer\InstalledVersions::getPrettyVersion(Swapper::OWN_PACKAGE) : null;
     }
 
     /**

@@ -93,6 +93,16 @@ class OlderDriverTest extends TestCase
         $this->assertSame(Run::FAILED, $store->load('r1')->state);
     }
 
+    /** An undo that died before recording itself leaves the run failed over the put-back tree: never finished forwards. */
+    public function test_a_self_update_whose_files_were_put_back_is_left_failed(): void
+    {
+        [$runner, $store] = $this->failedAtFinalise('r1', 'ernestdefoe/millwright');
+        $runner->installed = 'v1.0.0';
+
+        $this->assertFalse($runner->retryFinaliseOnce('r1'));
+        $this->assertSame(Run::FAILED, $store->load('r1')->state);
+    }
+
     public function test_an_update_that_did_not_replace_millwright_is_left_failed(): void
     {
         [$runner, $store] = $this->failedAtFinalise('r1', 'fof/polls');
@@ -183,11 +193,22 @@ class OlderDriverTest extends TestCase
         mkdir($this->dir.'/runs/'.$id, 0775, true);
         file_put_contents($this->dir.'/runs/'.$id.'/plan.json', json_encode(['changes' => [['op' => 'replace', 'package' => $package, 'from' => '1.0.0', 'to' => '1.1.0']]]));
 
-        return [new StepRunner(EnglishTranslator::make(), $store, $this->createMock(Steps::class), fn () => time(), $this->dir.'/locks'), $store];
+        return [new InstalledAs(EnglishTranslator::make(), $store, $this->createMock(Steps::class), fn () => time(), $this->dir.'/locks'), $store];
     }
 
     private function loaded(): ReflectionProperty
     {
         return new ReflectionProperty(MillwrightServiceProvider::class, 'loadedAs');
+    }
+}
+
+/** The installed Millwright, as the test sets it: the plan moves it to 1.1.0. */
+class InstalledAs extends StepRunner
+{
+    public ?string $installed = '1.1.0';
+
+    protected function installedVersion(): ?string
+    {
+        return $this->installed;
     }
 }
