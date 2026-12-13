@@ -79,21 +79,24 @@ console entry that ends the whole class of it — see below.
 
 ## Compared with Extension Manager
 
-Flarum's Extension Manager does run migrations, publish assets and clear caches
-— but that work is wired to a **core** update. Installing or updating an
-*extension* runs the Composer command and stops there.
+Flarum's Extension Manager does real work after the files land. After a Flarum
+update it clears the cache, runs migrations and publishes assets. After an
+extension update, if that extension is enabled, it runs the extension's
+migrations, copies its assets and marks the frontend for a rebuild, which also
+clears the translation cache (Extension Manager 2.0.1 with core 2.0.1).
 
 | after the files land | Extension Manager | Millwright |
 |---|---|---|
 | install an extension | core migrates and publishes assets when you *enable* it | same, plus everything below |
-| **update an extension** | **nothing** | migrations, assets, caches, formatter, code cache, health check |
-| update Flarum itself | migrate, assets, cache clear | all of the above |
+| update an enabled extension | its migrations, its assets, frontend rebuild, translation cache | the same, plus the full cache clear, formatter and code cache, and a health check |
+| update Flarum itself | cache clear, migrations, assets | all of the above |
 | PHP's compiled-code cache | never touched | waited for, then cleared |
 | is the site still up afterwards | not checked | checked, and rolled back if not |
 
-So the gap is on **updates**, not installs. Update an already-enabled extension
-that ships a new migration or new JS, and the schema is left behind the code and
-the browser keeps serving the old assets, with nothing saying so.
+So both tools bring an updated extension's schema and assets up to date. The
+difference is everything else: an extension update in Extension Manager does not
+clear the rest of the cache, rebuild the formatter, or clear PHP's compiled-code
+cache, and nothing checks that the site still works afterwards.
 
 ## Hosts without proc_open: "Runs without separate processes"
 
@@ -225,18 +228,22 @@ Flarum's Extension Manager fails in a way that can take a site down, and the
 failure is hard to diagnose from the admin screen.
 
 This is not a criticism of the people who wrote it. It is an older design that
-predates Flarum 2, and the specific code has not been changed upstream since
-2024. A fix for the worst of it has been offered back —
+predates Flarum 2. Extension Manager itself keeps getting fixes, but the code
+that runs Composer and swaps `vendor/` was last changed in October 2024 (as of
+2.0.1). A fix for the worst of it has been offered back —
 [flarum/framework#5034](https://github.com/flarum/framework/pull/5034) — but the
 rest cannot be fixed without changing the shape of the thing, which is why this
 is a separate extension rather than a patch.
 
-The mechanism, specifically: it runs Composer inside the PHP worker serving the
-request, caps memory from inside that process, and swaps the vendor directory by
-**deleting it and moving a new one over the top** — leaving the forum with no
-`vendor/` at all for as long as that takes. If the job is killed inside that
-window the site stops booting; the task row still says `running`, and every later
-update is silently refused because something looks busy.
+The mechanism, specifically: it runs Composer inside the PHP process doing the
+work (the web request, or the queue worker when jobs are queued), and sets that
+process's memory and time limits from inside it (1 GB, five minutes). Ordinary
+updates write straight into the live `vendor/`, one package at a time. A major
+Flarum update **deletes `vendor/` and moves a new one over the top**, leaving
+the forum with no `vendor/` at all for as long as that takes. If the job is
+killed inside that window the site stops booting. With queued jobs, the task row
+still says `running`, and every later update is silently refused because
+something looks busy.
 
 Millwright is built the other way round.
 
