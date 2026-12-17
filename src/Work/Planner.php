@@ -69,9 +69,7 @@ class Planner
         $this->startFromSaved();
         $before = RunContext::readJson($run->workDir.'/composer.lock.before');
 
-        $inProcess = $run->composer->inProcess();
-
-        if ($inProcess) {
+        if ($run->composer->inProcess()) {
             $needsGit = new NeedsGit($run->translator, $run->installPath, $run->composer->composerHome());
             $blockers = $needsGit->blockers();
 
@@ -82,7 +80,8 @@ class Planner
 
         $raised = $this->editRequirements();
 
-        $result = $inProcess ? $this->resolveInProcess($this->arguments()) : $run->composer->run($this->arguments());
+        $composer = fn (array $args): array => $run->composer->inProcess() ? $this->resolveInProcess($args) : $run->composer->run($args);
+        $result = $composer($this->arguments());
         $after = RunContext::readJson($run->installPath.'/composer.lock');
 
         if ($result['code'] !== 0 && ! $this->didWhatWasAsked($before, $after)) {
@@ -92,9 +91,10 @@ class Planner
             throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.resolve_failed')."\n".$result['output']);
         }
 
-        $note = $this->writePlan($before, $after);
+        $kept = (new KeepInStep($run, $composer, $this->startFromSaved(...)))->keep($before, $after);
+        $notes = array_merge($raised, $kept['notes']);
 
-        return $raised === [] ? $note : implode('; ', $raised).'. '.$note;
+        return ($notes === [] ? '' : implode('; ', $notes).'. ').$this->writePlan($before, $kept['lock']);
     }
 
     /**

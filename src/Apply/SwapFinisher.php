@@ -3,6 +3,7 @@
 namespace ErnestDefoe\Millwright\Apply;
 
 use ErnestDefoe\Millwright\Plan\Change;
+use ErnestDefoe\Millwright\Plan\Lockstep;
 use ErnestDefoe\Millwright\Run\Reverted;
 use ErnestDefoe\Millwright\Work\Registrar;
 use Flarum\Locale\TranslatorInterface;
@@ -127,10 +128,35 @@ class SwapFinisher
             $this->registrar->register();
         }
 
+        $this->refuseSplitFamily($plan);
+
         $bridged = $bridge !== null ? $bridge() : null;
         $this->reopen();
 
         return $result + ['bridged' => $bridged];
+    }
+
+    /**
+     * The planner keeps illuminate/* on one version (Planner::keepInStep); this
+     * checks what is now on disk, before the forum reopens, so a plan made by
+     * older code or a lock changed underneath the run is put back rather than
+     * left for the next php-fpm restart to load. Only when the plan moved one
+     * of them: a forum that was already mixed is not blamed on an unrelated update.
+     *
+     * @param list<Change> $plan
+     */
+    protected function refuseSplitFamily(array $plan): void
+    {
+        if (! Lockstep::moved($plan)) {
+            return;
+        }
+
+        $record = json_decode((string) @file_get_contents($this->vendorDir.'/composer/installed.json'), true);
+        $mixed = is_array($record) ? Lockstep::mixed($record) : [];
+
+        if ($mixed !== []) {
+            throw new \RuntimeException($this->translator->trans('ernestdefoe-millwright.api.composer.lockstep_after_swap', ['family' => 'illuminate/*', 'versions' => Lockstep::describe($mixed)]));
+        }
     }
 
     /**
