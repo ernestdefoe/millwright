@@ -4,8 +4,8 @@ namespace ErnestDefoe\Millwright\Tests\Unit;
 
 use ErnestDefoe\Millwright\Config\StabilityRule;
 use ErnestDefoe\Millwright\Host\Web;
-use ErnestDefoe\Millwright\Work\PrivateIndex;
 use ErnestDefoe\Millwright\Work\PackagistEntries;
+use ErnestDefoe\Millwright\Work\PrivateIndex;
 use ErnestDefoe\Millwright\Work\UpdateCheck;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
