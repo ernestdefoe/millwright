@@ -233,13 +233,17 @@ class StartController implements RequestHandlerInterface
         }
 
         $packages = array_values(array_unique(array_merge($packages, array_keys(CoreUpgrade::conflicting($lock, (array) ($core['conflict'] ?? []))))));
+
+        // A new minor takes Flarum's own extensions along: required as `*`, nothing else moves them (Plan\CoreUpgrade::bundled).
+        $bundled = CoreUpgrade::minorLine($target) !== CoreUpgrade::minorLine(CoreUpgrade::installedCore($lock)) ? CoreUpgrade::bundled($lock) : [];
+        $packages = array_values(array_unique(array_merge($packages, $bundled)));
         $handOver = filter_var(Arr::get($body, 'handOver', false), FILTER_VALIDATE_BOOL) && HandOver::due($lock, $target) ? $target : '';
 
         if ($handOver !== '') {
             $packages = array_values(array_unique(array_merge($packages, [HandOver::EXTENSION_MANAGER, HandOver::MILLWRIGHT])));
         }
 
-        return [$packages, $handOver, $prerelease ? CorePrerelease::requirements(StateFile::read($this->paths->base.'/composer.json'), $target, $packages) : null];
+        return [$packages, $handOver, $prerelease ? CorePrerelease::requirements(StateFile::read($this->paths->base.'/composer.json'), $target, $packages, $bundled) : null];
     }
 
     /**

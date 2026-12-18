@@ -115,6 +115,49 @@ class CoreUpgrade
     }
 
     /**
+     * The installed extensions and language packs Flarum ships with its core
+     * (flarum/tags, flarum/messages, flarum/lang-english…), released in step
+     * with it: what an update to a new Flarum minor has to take along.
+     *
+     * Most forums require them as `*`, which no core update moves: Composer
+     * updates only the packages named and what they depend on, and these
+     * depend on core, not the other way round. The 2.1.0-beta.5 rehearsal
+     * (2026-12-18) handed over with core on 2.1 and all seventeen still on
+     * 2.0.x, flarum/messages among them, so FoF's 2.1 releases were refused.
+     *
+     * Told apart from flarum/* libraries (font-awesome, json-api-server) by
+     * their type, and from the Extension Manager, which the hand-over moves.
+     *
+     * @param list<array<string,mixed>> $lockPackages
+     * @return list<string>
+     */
+    public static function bundled(array $lockPackages): array
+    {
+        $line = self::minorLine(self::installedCore($lockPackages));
+        $found = [];
+
+        foreach ($lockPackages as $package) {
+            $name = (string) ($package['name'] ?? '');
+
+            if (! str_starts_with($name, 'flarum/') || in_array($name, ['flarum/core', HandOver::EXTENSION_MANAGER], true)
+                || ! in_array($package['type'] ?? null, ['flarum-extension', 'flarum-locale'], true)
+                || ($line !== '' && self::minorLine((string) ($package['version'] ?? '')) !== $line)) {
+                continue;
+            }
+
+            $found[] = $name;
+        }
+
+        return $found;
+    }
+
+    /** "2.0" for v2.0.2 or 2.0.0-beta.1; '' when it is not a version. */
+    public static function minorLine(string $version): string
+    {
+        return preg_match('/^v?(\d+)\.(\d+)\./', $version, $m) ? $m[1].'.'.$m[2] : '';
+    }
+
+    /**
      * The installed packages a core's `conflict` refuses, package => the
      * conflicting constraint. Matched on the installed version, as Composer does.
      *

@@ -23,6 +23,9 @@ use Composer\Semver\VersionParser;
  *     needs a newer release for it) gets the target's stability flag on its
  *     own requirement, `^2.0` becoming `^2.0@beta`: fof/pwa has only a beta
  *     that works with 2.1.0-beta.3.
+ *   - Flarum's own extensions (Plan\CoreUpgrade::bundled) are required at
+ *     `^<target>` like core: they are released with it, and a flag alone
+ *     leaves a `*` requirement on the stable 2.0.x that prefer-stable keeps.
  *   - Millwright and Flarum's Extension Manager are left to Plan\HandOver,
  *     which removes one and requires the other at `^<target>`.
  *
@@ -38,9 +41,10 @@ final class CorePrerelease
     /**
      * @param array<string,mixed> $composerJson the forum's composer.json
      * @param list<string> $packages everything in this update
+     * @param list<string> $bundled the ones among them Flarum releases with its core
      * @return array<string,string> package => the requirement it is given
      */
-    public static function requirements(array $composerJson, string $target, array $packages): array
+    public static function requirements(array $composerJson, string $target, array $packages, array $bundled = []): array
     {
         $version = ltrim($target, 'vV');
         $flag = VersionParser::parseStability($version);
@@ -48,6 +52,12 @@ final class CorePrerelease
         $out = ['flarum/core' => '^'.$version];
 
         foreach ($packages as $package) {
+            if (in_array($package, $bundled, true)) {
+                $out[$package] = '^'.$version;
+
+                continue;
+            }
+
             $constraint = $require[$package] ?? null;
 
             // Already flagged, or a branch: it says what it wants already.
