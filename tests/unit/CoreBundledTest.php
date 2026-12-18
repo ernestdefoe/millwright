@@ -3,6 +3,7 @@
 namespace ErnestDefoe\Millwright\Tests\Unit;
 
 use ErnestDefoe\Millwright\Api\Controller\StartController;
+use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Apply\Tree;
 use ErnestDefoe\Millwright\Host\StorageDir;
 use ErnestDefoe\Millwright\Plan\CorePrerelease;
@@ -112,17 +113,25 @@ class CoreBundledTest extends TestCase
         $this->assertArrayNotHasKey('flarum/ideation', $requirements);
     }
 
-    public function test_a_check_that_did_not_record_the_releases_pins_none_of_them(): void
+    public function test_a_check_that_did_not_record_the_releases_is_asked_for_again_before_anything_starts(): void
     {
-        file_put_contents($this->dir.'/composer.json', json_encode(['require' => ['flarum/core' => '^2.0', 'flarum/tags' => '*', 'flarum/ideation' => '^2.0', HandOver::MILLWRIGHT => '^1.26']]));
+        // The rehearsal's run 3: a check saved by 1.26.2 started the update, and every bundled extension stayed on 2.0.
+        file_put_contents($this->dir.'/composer.json', json_encode(['require' => ['flarum/core' => '^2.0', 'flarum/tags' => '*', HandOver::MILLWRIGHT => '^1.26']]));
         file_put_contents($this->dir.'/composer.lock', json_encode(['packages' => $this->lock()]));
-        $this->updates([], ['from' => 'v2.0.2', 'to' => 'v2.1.0-beta.5', 'conflict' => []]);
+        $this->updates(['flarum/core' => ['from' => 'v2.0.2', 'to' => 'v2.1.0', 'conflict' => []]], ['from' => 'v2.0.2', 'to' => 'v2.1.0-beta.5', 'conflict' => []]);
 
-        [, , $requirements] = $this->coreUpdate(['flarum/core'], ['prerelease' => true]);
+        foreach ([['prerelease' => true, 'handOver' => true], ['handOver' => true]] as $body) {
+            try {
+                $this->coreUpdate(['flarum/core'], $body);
+                $this->fail('started on a check without releasedWith');
+            } catch (RefusedException $e) {
+                $this->assertSame('check_first', $e->getType());
+                $this->assertStringContainsString('Check for updates first', $e->getMessage());
+            }
+        }
 
-        // Flagged, never pinned: the resolve cannot fail on a version that does not exist.
-        $this->assertSame('*@beta', $requirements['flarum/tags']);
-        $this->assertSame('^2.0@beta', $requirements['flarum/ideation']);
+        // And such a check is stale, so the scheduler replaces it at once.
+        $this->assertSame(6, UpdateCheck::RULES);
     }
 
     public function test_the_check_records_which_packages_have_a_release_at_the_new_flarum(): void

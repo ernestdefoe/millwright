@@ -57,9 +57,10 @@ class UpdateCheck
 
     /**
      * Saved with each check. One saved under older rules (before the installed core, core's
-     * conflicts, or core's stable/pre-release split) counts as stale, so the scheduler replaces it at once.
+     * conflicts, core's stable/pre-release split, or what was released with it) counts as stale,
+     * so the scheduler replaces it at once.
      */
-    public const RULES = 5;
+    public const RULES = 6;
 
     /** The forum's stability rules; null until forRoot(), and then nothing is filtered. */
     protected ?StabilityRule $stability = null;

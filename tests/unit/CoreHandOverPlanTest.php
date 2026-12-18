@@ -117,7 +117,7 @@ class CoreHandOverPlanTest extends TestCase
         ]]));
         file_put_contents($this->dir.'/millwright/updates.json', json_encode([
             'checkedAt' => time(), 'rules' => UpdateCheck::RULES, 'uncheckable' => [], 'tracking' => [],
-            'updates' => ['flarum/core' => ['from' => 'v2.0.2', 'to' => 'v2.1.0', 'conflict' => ['fof/pwa' => '<2.1.0']]],
+            'updates' => ['flarum/core' => ['from' => 'v2.0.2', 'to' => 'v2.1.0', 'conflict' => ['fof/pwa' => '<2.1.0'], 'releasedWith' => []]],
         ]));
 
         $this->assertSame([['flarum/core', 'fof/pwa', HandOver::EXTENSION_MANAGER, HandOver::MILLWRIGHT], 'v2.1.0', null], $this->coreUpdate(['flarum/core'], ['handOver' => true]));

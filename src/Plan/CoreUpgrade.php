@@ -130,8 +130,8 @@ class CoreUpgrade
      * Not every flarum/* extension is released with core (flarum/ideation is
      * not; nor are language packs outside the monorepo): given the check's
      * $releasedWith, the packages with a release at exactly the target, only
-     * those are taken. Without it (a check from before this was recorded),
-     * every candidate is, and the caller pins none of them.
+     * those are taken (without it, every candidate: the start refuses a new
+     * minor before that, see StartController::coreUpdate).
      *
      * @param list<array<string,mixed>> $lockPackages
      * @param list<string>|null $releasedWith

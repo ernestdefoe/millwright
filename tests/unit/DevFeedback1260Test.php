@@ -147,7 +147,7 @@ class DevFeedback1260Test extends TestCase
         mkdir($this->dir.'/millwright');
         file_put_contents($this->dir.'/millwright/updates.json', json_encode([
             'checkedAt' => time(), 'rules' => UpdateCheck::RULES, 'uncheckable' => [], 'tracking' => [], 'updates' => [],
-            'corePrerelease' => ['from' => 'v2.0.2', 'to' => 'v2.1.0-beta.3', 'conflict' => ['fof/pwa' => '<2.1.0']],
+            'corePrerelease' => ['from' => 'v2.0.2', 'to' => 'v2.1.0-beta.3', 'conflict' => ['fof/pwa' => '<2.1.0'], 'releasedWith' => []],
         ]));
 
         [$packages, $handOver, $requirements] = $this->coreUpdate(['flarum/core'], ['prerelease' => true, 'handOver' => true]);
