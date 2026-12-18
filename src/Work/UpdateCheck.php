@@ -10,6 +10,7 @@ use ErnestDefoe\Millwright\Discover\Compatibility;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Host\Web;
 use ErnestDefoe\Millwright\Plan\CorePrerelease;
+use ErnestDefoe\Millwright\Plan\CoreUpgrade;
 use Flarum\Locale\TranslatorInterface;
 use RuntimeException;
 
@@ -182,6 +183,7 @@ class UpdateCheck
         $unknown = [];
         $tracking = [];
         $pre = null;
+        $lists = [];
 
         foreach ($installed as $name => $version) {
             if (self::tracksABranch($version)) {
@@ -196,6 +198,8 @@ class UpdateCheck
                 continue;
             }
 
+            $lists[$name] = $versions;
+
             // Flarum's own button offers stable releases; a beta or RC is a separate, explicit choice (corePrerelease).
             $offered = $name === 'flarum/core' ? array_values(array_filter($versions, fn ($v) => StabilityRule::rank($v) === 0 || self::tracksABranch($v))) : $versions;
             $newest = $this->newestComparable($offered, $version, $name, $installed['flarum/core'] ?? null);
@@ -207,13 +211,18 @@ class UpdateCheck
             $pre = $name === 'flarum/core' ? CorePrerelease::newest($versions, (string) ($found[$name]['to'] ?? $version)) : $pre;
         }
 
+        // What was released with the new Flarum, for "Update Flarum" to take along (Plan\CoreUpgrade::releasedAt).
+        if (isset($found['flarum/core'])) {
+            $found['flarum/core']['releasedWith'] = CoreUpgrade::releasedAt($lists, (string) $found['flarum/core']['to']);
+        }
+
         $result = [
             'checkedAt' => time(),
             'rules' => self::RULES,
             'updates' => $found,
             'uncheckable' => $unknown,
             'tracking' => $tracking,
-        ] + ($pre !== null ? ['corePrerelease' => $this->offer('flarum/core', (string) $installed['flarum/core'], $pre, $notesFor)] : []);
+        ] + ($pre !== null ? ['corePrerelease' => $this->offer('flarum/core', (string) $installed['flarum/core'], $pre, $notesFor) + ['releasedWith' => CoreUpgrade::releasedAt($lists, $pre)]] : []);
 
         if (! StateFile::write($this->cachePath, $result)) {
             $result['unsaved'] = true;
@@ -523,7 +532,7 @@ class UpdateCheck
      */
     public function remember(string $name, array $entries): array
     {
-        [$list, $notes, $core, $conflicts] = self::readP2($entries);
+        [$list, $notes, $core, $conflicts] = PackagistEntries::read($entries);
         $this->releaseNotes[$name] = $notes;
         $this->coreRequires[$name] = $core;
 
@@ -532,68 +541,5 @@ class UpdateCheck
         }
 
         return $list;
-    }
-
-    /**
-     * The versions in a Packagist p2 response, and each one's GitHub release.
-     *
-     * p2 is MINIFIED: each entry repeats only what changed since the one
-     * before it, and `__unset` removes a key. `source` is usually given once, on
-     * the first entry, so reading each entry on its own found a repository for
-     * the newest version and nothing for the rest. Expanded by
-     * Compatibility::expand(), as Composer's MetadataMinifier does.
-     *
-     * The tag is the version as written (`v1.2.0` or `1.2.0`), which is the
-     * name Packagist read from the repository.
-     *
-     * @param list<array<string,mixed>> $entries
-     * @return array{0: list<string>, 1: array<string,string>, 2: array<string,string>, 3: array<string,array<string,string>>}
-     *         versions, release links, each version's flarum/core requirement, and each version's conflicts
-     */
-    public static function readP2(array $entries): array
-    {
-        $versions = [];
-        $notes = [];
-        $core = [];
-        $conflicts = [];
-
-        foreach (Compatibility::expand(array_values(array_filter($entries, 'is_array')), 'composer/2.0') as $entry) {
-            if (! isset($entry['version'])) {
-                continue;
-            }
-
-            $version = (string) $entry['version'];
-            $versions[] = $version;
-
-            if (is_string($needs = $entry['require']['flarum/core'] ?? null)) {
-                $core[$version] = $needs === 'self.version' ? $version : $needs;
-            }
-
-            if (is_array($entry['conflict'] ?? null)) {
-                $conflicts[$version] = array_filter($entry['conflict'], fn ($c, $p) => is_string($c) && is_string($p), ARRAY_FILTER_USE_BOTH);
-            }
-
-            $url = self::releaseUrl((string) ($entry['source']['url'] ?? ''), $version);
-
-            if ($url !== null) {
-                $notes[$version] = $url;
-            }
-        }
-
-        return [$versions, $notes, $core, $conflicts];
-    }
-
-    /**
-     * A tagged version's release page on GitHub, or null for anything else: a
-     * branch has no release, and other hosts lay their pages out differently.
-     */
-    public static function releaseUrl(string $sourceUrl, string $version): ?string
-    {
-        if (self::tracksABranch($version)
-            || ! preg_match('#^(?:https?://|git@)github\.com[/:]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$#', $sourceUrl, $m)) {
-            return null;
-        }
-
-        return 'https://github.com/'.$m[1].'/'.$m[2].'/releases/tag/'.rawurlencode($version);
     }
 }

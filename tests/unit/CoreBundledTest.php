@@ -23,6 +23,9 @@ use ReflectionClass;
  */
 class CoreBundledTest extends TestCase
 {
+    /** What the check found released at the target: the monorepo's splits, never flarum/ideation. */
+    private const RELEASED = ['flarum/tags', 'flarum/messages', 'flarum/lang-english', 'flarum/extension-manager'];
+
     private string $dir;
 
     protected function setUp(): void
@@ -47,6 +50,8 @@ class CoreBundledTest extends TestCase
             ['name' => 'flarum/font-awesome', 'version' => '7.3.1', 'type' => 'library'],
             ['name' => 'flarum/json-api-server', 'version' => '0.1.5', 'type' => 'library'],
             ['name' => 'flarum/some-old-extension', 'version' => 'v1.8.0', 'type' => 'flarum-extension'],
+            // A flarum/* extension that is not released from the monorepo with core.
+            ['name' => 'flarum/ideation', 'version' => 'v2.0.1', 'type' => 'flarum-extension'],
             ['name' => 'fof/pwa', 'version' => '2.0.0-beta.4', 'type' => 'flarum-extension'],
             ['name' => HandOver::MILLWRIGHT, 'version' => 'v1.26.2', 'type' => 'flarum-extension'],
         ];
@@ -54,11 +59,14 @@ class CoreBundledTest extends TestCase
 
     public function test_flarums_own_extensions_and_language_pack_on_cores_line_are_found(): void
     {
-        $this->assertSame(['flarum/tags', 'flarum/messages', 'flarum/lang-english'], CoreUpgrade::bundled($this->lock()));
+        $this->assertSame(['flarum/tags', 'flarum/messages', 'flarum/lang-english', 'flarum/ideation'], CoreUpgrade::bundled($this->lock()));
+
+        // With the check's list of what was released at the target, a flarum/* extension released on its own is left alone.
+        $this->assertSame(['flarum/tags', 'flarum/messages', 'flarum/lang-english'], CoreUpgrade::bundled($this->lock(), self::RELEASED));
 
         // The hand-over moves the Extension Manager itself.
         $withManager = array_merge($this->lock(), [['name' => HandOver::EXTENSION_MANAGER, 'version' => 'v2.0.0', 'type' => 'flarum-extension']]);
-        $this->assertSame(['flarum/tags', 'flarum/messages', 'flarum/lang-english'], CoreUpgrade::bundled($withManager));
+        $this->assertSame(['flarum/tags', 'flarum/messages', 'flarum/lang-english'], CoreUpgrade::bundled($withManager, self::RELEASED));
     }
 
     public function test_the_minor_line_of_a_version(): void
@@ -79,14 +87,17 @@ class CoreBundledTest extends TestCase
             'flarum/tags' => '^2.1.0-beta.5',
             'flarum/messages' => '^2.1.0-beta.5',
             'flarum/lang-english' => '^2.1.0-beta.5',
-        ], CorePrerelease::requirements($json, 'v2.1.0-beta.5', $packages, CoreUpgrade::bundled($this->lock())));
+        ], CorePrerelease::requirements($json, 'v2.1.0-beta.5', $packages, CoreUpgrade::bundled($this->lock(), self::RELEASED)));
     }
 
     public function test_update_flarum_takes_them_along_to_a_new_minor_stable_or_pre_release(): void
     {
-        file_put_contents($this->dir.'/composer.json', json_encode(['require' => ['flarum/core' => '^2.0', 'flarum/tags' => '*', 'flarum/messages' => '*', 'flarum/lang-english' => '*', 'fof/pwa' => '^2.0', HandOver::MILLWRIGHT => '^1.26']]));
+        file_put_contents($this->dir.'/composer.json', json_encode(['require' => ['flarum/core' => '^2.0', 'flarum/tags' => '*', 'flarum/messages' => '*', 'flarum/lang-english' => '*', 'flarum/ideation' => '^2.0', 'fof/pwa' => '^2.0', HandOver::MILLWRIGHT => '^1.26']]));
         file_put_contents($this->dir.'/composer.lock', json_encode(['packages' => $this->lock()]));
-        $this->updates(['flarum/core' => ['from' => 'v2.0.2', 'to' => 'v2.1.0', 'conflict' => ['fof/pwa' => '<2.1.0']]], ['from' => 'v2.0.2', 'to' => 'v2.1.0-beta.5', 'conflict' => ['fof/pwa' => '<2.1.0']]);
+        $this->updates(
+            ['flarum/core' => ['from' => 'v2.0.2', 'to' => 'v2.1.0', 'conflict' => ['fof/pwa' => '<2.1.0'], 'releasedWith' => self::RELEASED]],
+            ['from' => 'v2.0.2', 'to' => 'v2.1.0-beta.5', 'conflict' => ['fof/pwa' => '<2.1.0'], 'releasedWith' => self::RELEASED]
+        );
 
         $this->assertSame(
             [['flarum/core', 'fof/pwa', 'flarum/tags', 'flarum/messages', 'flarum/lang-english', HandOver::EXTENSION_MANAGER, HandOver::MILLWRIGHT], 'v2.1.0', null],
@@ -95,8 +106,43 @@ class CoreBundledTest extends TestCase
 
         [$packages, , $requirements] = $this->coreUpdate(['flarum/core'], ['prerelease' => true, 'handOver' => true]);
         $this->assertContains('flarum/messages', $packages);
+        $this->assertNotContains('flarum/ideation', $packages, 'no 2.1.0-beta.5 of it exists: pinning it would fail the resolve');
         $this->assertSame('^2.1.0-beta.5', $requirements['flarum/messages']);
         $this->assertSame('^2.1.0-beta.5', $requirements['flarum/lang-english']);
+        $this->assertArrayNotHasKey('flarum/ideation', $requirements);
+    }
+
+    public function test_a_check_that_did_not_record_the_releases_pins_none_of_them(): void
+    {
+        file_put_contents($this->dir.'/composer.json', json_encode(['require' => ['flarum/core' => '^2.0', 'flarum/tags' => '*', 'flarum/ideation' => '^2.0', HandOver::MILLWRIGHT => '^1.26']]));
+        file_put_contents($this->dir.'/composer.lock', json_encode(['packages' => $this->lock()]));
+        $this->updates([], ['from' => 'v2.0.2', 'to' => 'v2.1.0-beta.5', 'conflict' => []]);
+
+        [, , $requirements] = $this->coreUpdate(['flarum/core'], ['prerelease' => true]);
+
+        // Flagged, never pinned: the resolve cannot fail on a version that does not exist.
+        $this->assertSame('*@beta', $requirements['flarum/tags']);
+        $this->assertSame('^2.0@beta', $requirements['flarum/ideation']);
+    }
+
+    public function test_the_check_records_which_packages_have_a_release_at_the_new_flarum(): void
+    {
+        $lists = [
+            'flarum/core' => ['v2.0.2', 'v2.1.0-beta.5', 'v2.1.0'],
+            'flarum/tags' => ['v2.0.2', 'v2.1.0-beta.5', 'v2.1.0'],
+            'flarum/ideation' => ['v2.0.1', 'v2.0.2'],
+            'fof/pwa' => ['2.0.0', '2.1.0-beta.2'],
+        ];
+
+        $this->assertSame(['flarum/tags'], CoreUpgrade::releasedAt($lists, 'v2.1.0-beta.5'));
+        $this->assertSame(['flarum/tags'], CoreUpgrade::releasedAt($lists, '2.1.0'));
+
+        $result = (new UpdateCheck($this->dir.'/updates.json'))->refresh(
+            ['flarum/core' => 'v2.0.2', 'flarum/tags' => 'v2.0.2', 'flarum/ideation' => 'v2.0.1'],
+            fn (string $name) => $lists[$name] ?? null
+        );
+
+        $this->assertSame(['flarum/tags'], $result['updates']['flarum/core']['releasedWith'] ?? null);
     }
 
     public function test_a_patch_release_of_flarum_leaves_them_alone(): void

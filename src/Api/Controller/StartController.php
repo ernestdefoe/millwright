@@ -235,7 +235,9 @@ class StartController implements RequestHandlerInterface
         $packages = array_values(array_unique(array_merge($packages, array_keys(CoreUpgrade::conflicting($lock, (array) ($core['conflict'] ?? []))))));
 
         // A new minor takes Flarum's own extensions along: required as `*`, nothing else moves them (Plan\CoreUpgrade::bundled).
-        $bundled = CoreUpgrade::minorLine($target) !== CoreUpgrade::minorLine(CoreUpgrade::installedCore($lock)) ? CoreUpgrade::bundled($lock) : [];
+        // Only the ones the check saw released at the target are pinned to it; a check that did not record that pins none.
+        $releasedWith = isset($core['releasedWith']) && is_array($core['releasedWith']) ? array_values(array_map('strval', $core['releasedWith'])) : null;
+        $bundled = CoreUpgrade::minorLine($target) !== CoreUpgrade::minorLine(CoreUpgrade::installedCore($lock)) ? CoreUpgrade::bundled($lock, $releasedWith) : [];
         $packages = array_values(array_unique(array_merge($packages, $bundled)));
         $handOver = filter_var(Arr::get($body, 'handOver', false), FILTER_VALIDATE_BOOL) && HandOver::due($lock, $target) ? $target : '';
 
@@ -243,7 +245,7 @@ class StartController implements RequestHandlerInterface
             $packages = array_values(array_unique(array_merge($packages, [HandOver::EXTENSION_MANAGER, HandOver::MILLWRIGHT])));
         }
 
-        return [$packages, $handOver, $prerelease ? CorePrerelease::requirements(StateFile::read($this->paths->base.'/composer.json'), $target, $packages, $bundled) : null];
+        return [$packages, $handOver, $prerelease ? CorePrerelease::requirements(StateFile::read($this->paths->base.'/composer.json'), $target, $packages, $releasedWith === null ? [] : $bundled) : null];
     }
 
     /**

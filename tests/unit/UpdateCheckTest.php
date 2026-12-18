@@ -5,6 +5,7 @@ namespace ErnestDefoe\Millwright\Tests\Unit;
 use ErnestDefoe\Millwright\Config\StabilityRule;
 use ErnestDefoe\Millwright\Host\Web;
 use ErnestDefoe\Millwright\Work\PrivateIndex;
+use ErnestDefoe\Millwright\Work\PackagistEntries;
 use ErnestDefoe\Millwright\Work\UpdateCheck;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
@@ -291,7 +292,7 @@ class UpdateCheckTest extends TestCase
     public function test_p2_is_expanded_so_every_version_gets_its_release_link(): void
     {
         // As Packagist sends it: source on the first entry only, inherited after.
-        [$versions, $notes] = UpdateCheck::readP2([
+        [$versions, $notes] = PackagistEntries::read([
             ['version' => 'v1.2.0', 'source' => ['url' => 'https://github.com/acme/widget.git', 'type' => 'git']],
             ['version' => 'v1.1.0'],
             ['version' => 'dev-main'],
@@ -306,7 +307,7 @@ class UpdateCheckTest extends TestCase
 
     public function test_an_unset_source_stops_being_inherited(): void
     {
-        [, $notes] = UpdateCheck::readP2([
+        [, $notes] = PackagistEntries::read([
             ['version' => '2.0.0', 'source' => ['url' => 'https://github.com/acme/widget.git']],
             ['version' => '1.0.0', 'source' => '__unset'],
         ]);
@@ -316,11 +317,11 @@ class UpdateCheckTest extends TestCase
 
     public function test_only_github_tags_get_a_release_link(): void
     {
-        $this->assertSame('https://github.com/a/b/releases/tag/1.0.0', UpdateCheck::releaseUrl('git@github.com:a/b.git', '1.0.0'));
-        $this->assertSame('https://github.com/a/b.c/releases/tag/1.0.0', UpdateCheck::releaseUrl('https://github.com/a/b.c', '1.0.0'));
-        $this->assertNull(UpdateCheck::releaseUrl('https://gitlab.com/a/b.git', '1.0.0'));
-        $this->assertNull(UpdateCheck::releaseUrl('https://github.com/a/b.git', 'dev-main'));
-        $this->assertNull(UpdateCheck::releaseUrl('https://github.com.evil.example/a/b.git', '1.0.0'));
+        $this->assertSame('https://github.com/a/b/releases/tag/1.0.0', PackagistEntries::releaseUrl('git@github.com:a/b.git', '1.0.0'));
+        $this->assertSame('https://github.com/a/b.c/releases/tag/1.0.0', PackagistEntries::releaseUrl('https://github.com/a/b.c', '1.0.0'));
+        $this->assertNull(PackagistEntries::releaseUrl('https://gitlab.com/a/b.git', '1.0.0'));
+        $this->assertNull(PackagistEntries::releaseUrl('https://github.com/a/b.git', 'dev-main'));
+        $this->assertNull(PackagistEntries::releaseUrl('https://github.com.evil.example/a/b.git', '1.0.0'));
     }
 
     public function test_an_update_carries_its_release_link_and_keeps_it_after_a_partial_update(): void
@@ -444,7 +445,7 @@ class UpdateCheckTest extends TestCase
 
     public function test_self_version_means_the_version_itself(): void
     {
-        [, , $core] = UpdateCheck::readP2([['name' => 'flarum/tags', 'version' => 'v2.1.0', 'require' => ['flarum/core' => 'self.version']]]);
+        [, , $core] = PackagistEntries::read([['name' => 'flarum/tags', 'version' => 'v2.1.0', 'require' => ['flarum/core' => 'self.version']]]);
 
         $this->assertSame(['v2.1.0' => 'v2.1.0'], $core);
         $this->assertFalse(UpdateCheck::coreRuns('2.0.2', $core['v2.1.0']));

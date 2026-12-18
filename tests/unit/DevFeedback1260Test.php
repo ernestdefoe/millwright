@@ -80,7 +80,7 @@ class DevFeedback1260Test extends TestCase
             $result = (new UpdateCheck($this->dir.'/updates.json'))->forRoot($rule)->refresh(['flarum/core' => 'v2.0.2'], fn () => $versions);
 
             $this->assertSame('v2.0.3', $result['updates']['flarum/core']['to'], 'prefer-stable '.var_export($preferStable, true));
-            $this->assertSame(['from' => 'v2.0.2', 'to' => 'v2.1.0-beta.3'], $result['corePrerelease']);
+            $this->assertSame(['from' => 'v2.0.2', 'to' => 'v2.1.0-beta.3', 'releasedWith' => []], $result['corePrerelease']);
         }
     }
 

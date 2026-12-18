@@ -106,7 +106,7 @@ class PrivateIndex
             foreach ($this->tags($repo) ?? [] as $tag) {
                 $found[$tag] = true;
 
-                $url = UpdateCheck::releaseUrl('https://github.com/'.$repo, $tag);
+                $url = PackagistEntries::releaseUrl('https://github.com/'.$repo, $tag);
 
                 if ($url !== null) {
                     $this->releaseNotes[$package][$tag] = $url;
@@ -331,7 +331,7 @@ class PrivateIndex
      */
     protected function noteVersion(string $name, string $version, mixed $meta): void
     {
-        $url = UpdateCheck::releaseUrl((string) ($meta['source']['url'] ?? ''), $version);
+        $url = PackagistEntries::releaseUrl((string) ($meta['source']['url'] ?? ''), $version);
 
         if ($url !== null) {
             $this->releaseNotes[$name][$version] = $url;

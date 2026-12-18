@@ -127,11 +127,17 @@ class CoreUpgrade
      *
      * Told apart from flarum/* libraries (font-awesome, json-api-server) by
      * their type, and from the Extension Manager, which the hand-over moves.
+     * Not every flarum/* extension is released with core (flarum/ideation is
+     * not; nor are language packs outside the monorepo): given the check's
+     * $releasedWith, the packages with a release at exactly the target, only
+     * those are taken. Without it (a check from before this was recorded),
+     * every candidate is, and the caller pins none of them.
      *
      * @param list<array<string,mixed>> $lockPackages
+     * @param list<string>|null $releasedWith
      * @return list<string>
      */
-    public static function bundled(array $lockPackages): array
+    public static function bundled(array $lockPackages, ?array $releasedWith = null): array
     {
         $line = self::minorLine(self::installedCore($lockPackages));
         $found = [];
@@ -141,7 +147,8 @@ class CoreUpgrade
 
             if (! str_starts_with($name, 'flarum/') || in_array($name, ['flarum/core', HandOver::EXTENSION_MANAGER], true)
                 || ! in_array($package['type'] ?? null, ['flarum-extension', 'flarum-locale'], true)
-                || ($line !== '' && self::minorLine((string) ($package['version'] ?? '')) !== $line)) {
+                || ($line !== '' && self::minorLine((string) ($package['version'] ?? '')) !== $line)
+                || ($releasedWith !== null && ! in_array($name, $releasedWith, true))) {
                 continue;
             }
 
@@ -149,6 +156,27 @@ class CoreUpgrade
         }
 
         return $found;
+    }
+
+    /**
+     * The packages among $lists with a release at exactly $version, flarum/core left out: the ones
+     * released with that Flarum, since flarum/framework's splits are tagged in step with core.
+     *
+     * @param array<string,list<string>> $lists package => its versions
+     * @return list<string>
+     */
+    public static function releasedAt(array $lists, string $version): array
+    {
+        $want = ltrim($version, 'vV');
+        $out = [];
+
+        foreach ($lists as $name => $versions) {
+            if ($name !== 'flarum/core' && in_array($want, array_map(fn ($v) => ltrim((string) $v, 'vV'), $versions), true)) {
+                $out[] = $name;
+            }
+        }
+
+        return $out;
     }
 
     /** "2.0" for v2.0.2 or 2.0.0-beta.1; '' when it is not a version. */
