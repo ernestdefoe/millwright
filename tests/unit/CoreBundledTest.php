@@ -3,8 +3,8 @@
 namespace ErnestDefoe\Millwright\Tests\Unit;
 
 use ErnestDefoe\Millwright\Api\Controller\StartController;
-use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Apply\Tree;
+use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Host\StorageDir;
 use ErnestDefoe\Millwright\Plan\CorePrerelease;
 use ErnestDefoe\Millwright\Plan\CoreUpgrade;
