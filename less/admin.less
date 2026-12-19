@@ -146,7 +146,10 @@
   font-weight: 600;
   padding: 10px 13px;
   border-inline-start: 3px solid var(--error-color);
-  border-radius: 0 8px 8px 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+  border-end-start-radius: 0;
   background: color-mix(in srgb, var(--error-color) 8%, transparent);
 }
 
@@ -156,7 +159,10 @@
   color: var(--text-color);
   padding: 10px 13px;
   border-inline-start: 3px solid @mw-warn-line;
-  border-radius: 0 8px 8px 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+  border-end-start-radius: 0;
   background: color-mix(in srgb, var(--control-warning-color) 9%, transparent);
 
   ul { margin: 6px 0 0; padding-inline-start: 18px; }
@@ -168,7 +174,10 @@
   color: var(--text-color);
   padding: 10px 13px;
   border-inline-start: 3px solid var(--primary-color);
-  border-radius: 0 8px 8px 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+  border-end-start-radius: 0;
   background: color-mix(in srgb, var(--primary-color) 8%, transparent);
 }
 
@@ -176,7 +185,10 @@
   color: var(--text-color);
   padding: 10px 13px;
   border-inline-start: 3px solid color-mix(in srgb, var(--primary-color) 55%, transparent);
-  border-radius: 0 8px 8px 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+  border-end-start-radius: 0;
   background: color-mix(in srgb, var(--primary-color) 7%, transparent);
 }
 
@@ -445,6 +457,8 @@ a.Millwright-name {
 .Millwright-card.Millwright-card--update {
   border-color: color-mix(in srgb, var(--button-primary-bg) 45%, transparent);
   box-shadow: inset 3px 0 0 0 color-mix(in srgb, var(--button-primary-bg) 70%, transparent);
+
+  &:dir(rtl) { box-shadow: inset -3px 0 0 0 color-mix(in srgb, var(--button-primary-bg) 70%, transparent); }
 }
 
 // ── the banner's list of what is actually out of date ────────────────────────
@@ -577,7 +591,8 @@ a.Millwright-name {
   align-items: center;
   gap: 8px;
   height: 36px;
-  padding: 0 calc(var(--mw-notch) + 6px) 0 calc(var(--mw-notch) + 10px);
+  padding-block: 0;
+  padding-inline: calc(var(--mw-notch) + 10px) calc(var(--mw-notch) + 6px);
   margin-inline-start: calc(3px - var(--mw-notch));
   clip-path: var(--mw-in);
   background: color-mix(in srgb, var(--text-color) 7%, transparent);
@@ -586,14 +601,20 @@ a.Millwright-name {
 
   &:first-child {
     margin-inline-start: 0;
-    padding-left: 12px;
-    border-radius: 8px 0 0 8px;
+    padding-inline-start: 12px;
+    border-start-start-radius: 8px;
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+    border-end-start-radius: 8px;
     clip-path: polygon(0 0, calc(100% - var(--mw-notch)) 0, 100% 50%, calc(100% - var(--mw-notch)) 100%, 0 100%);
   }
 
   &:last-child {
-    padding-right: 14px;
-    border-radius: 0 8px 8px 0;
+    padding-inline-end: 14px;
+    border-start-start-radius: 0;
+    border-start-end-radius: 8px;
+    border-end-end-radius: 8px;
+    border-end-start-radius: 0;
     clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, var(--mw-notch) 50%);
   }
 
@@ -638,11 +659,12 @@ a.Millwright-name {
 
 // Right to left: the same shapes, mirrored.
 [dir='rtl'] .Millwright-phase {
+  // Padding and corners are logical in the rules above; only the shapes and the fill direction mirror here.
   --mw-in: polygon(var(--mw-notch) 0, 100% 0, calc(100% - var(--mw-notch)) 50%, 100% 100%, var(--mw-notch) 100%, 0 50%);
 
-  &:first-child { padding: 0 12px 0 calc(var(--mw-notch) + 6px); border-radius: 0 8px 8px 0; clip-path: polygon(var(--mw-notch) 0, 100% 0, 100% 100%, var(--mw-notch) 100%, 0 50%); }
-  &:last-child { border-radius: 8px 0 0 8px; clip-path: polygon(0 0, 100% 0, calc(100% - var(--mw-notch)) 50%, 100% 100%, 0 100%); }
-  &:first-child:last-child { clip-path: none; border-radius: 8px; }
+  &:first-child { clip-path: polygon(var(--mw-notch) 0, 100% 0, 100% 100%, var(--mw-notch) 100%, 0 50%); }
+  &:last-child { clip-path: polygon(0 0, 100% 0, calc(100% - var(--mw-notch)) 50%, 100% 100%, 0 100%); }
+  &:first-child:last-child { clip-path: none; }
   &.is-now {
     background: linear-gradient(to left,
       var(--button-primary-bg-active) var(--mw-fill, 0%),
@@ -677,12 +699,12 @@ a.Millwright-name {
 .Millwright-putBack {
   margin: 14px @mw-pad 0;
   padding: 10px 14px;
-  border-left: 3px solid var(--alert-success-bg, #2e7d32);
+  border-inline-start: 3px solid var(--alert-success-bg, #2e7d32);
   background: var(--control-bg);
   color: var(--text-color);
   font-size: 14px;
 
-  &.is-down, &.is-unchecked { border-left-color: var(--alert-error-bg, #d83e3e); }
+  &.is-down, &.is-unchecked { border-inline-start-color: var(--alert-error-bg, #d83e3e); }
   b { color: var(--text-color); }
 }
 .Millwright-errorWhere { font-weight: 700; margin-bottom: 8px; font-size: 13px; }
@@ -740,8 +762,8 @@ a.Millwright-name {
 
 .Millwright-undo {
   color: var(--muted-color);
-  padding-left: 0;
-  padding-right: 0;
+  padding-inline-start: 0;
+  padding-inline-end: 0;
 }
 
 // ── this host ────────────────────────────────────────────────────────────────
@@ -785,7 +807,10 @@ a.Millwright-name {
   align-items: center;
   justify-content: space-between;
   border-inline-start: 3px solid var(--primary-color);
-  border-radius: 0 @mw-radius @mw-radius 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: @mw-radius;
+  border-end-end-radius: @mw-radius;
+  border-end-start-radius: 0;
   padding: 14px @mw-pad;
   margin-bottom: 20px;
 }
@@ -955,7 +980,10 @@ a.Millwright-name {
   margin: 0 18px 16px;
   padding: 11px 14px;
   border-inline-start: 3px solid color-mix(in srgb, var(--primary-color) 55%, transparent);
-  border-radius: 0 8px 8px 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+  border-end-start-radius: 0;
   background: color-mix(in srgb, var(--primary-color) 7%, transparent);
   color: var(--text-color);
   font-size: 13px;
@@ -1262,7 +1290,7 @@ a.Millwright-name {
   gap: 6px;
 }
 
-.Millwright-src-confirm > span { font-size: 13px; font-weight: 600; margin-right: 4px; }
+.Millwright-src-confirm > span { font-size: 13px; font-weight: 600; margin-inline-end: 4px; }
 
 .Millwright-src-icon {
   display: inline-grid;
@@ -1334,7 +1362,7 @@ a.Millwright-name {
   border-radius: 9px;
   background: var(--body-bg);
   color: var(--text-color);
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   font: inherit;
   transition: border-color .12s, box-shadow .12s, background .12s;
@@ -1396,7 +1424,7 @@ a.Millwright-name {
 .Millwright-src-hint {
   font-size: 12.5px;
   color: var(--muted-color);
-  padding-left: 46px;
+  padding-inline-start: 46px;
 
   &.is-warn { color: @mw-warn; }
 }
@@ -1427,8 +1455,8 @@ a.Millwright-name {
   position: relative;
   display: block;
 
-  .FormControl { padding-right: 42px; }
-  .Millwright-src-icon { position: absolute; right: 3px; top: 3px; }
+  .FormControl { padding-inline-end: 42px; }
+  .Millwright-src-icon { position: absolute; inset-inline-end: 3px; top: 3px; }
 }
 
 .Millwright-src-addFoot {
@@ -1555,7 +1583,7 @@ a.Millwright-name {
     span {
       position: absolute;
       top: 3px;
-      left: 3px;
+      inset-inline-start: 3px;
       width: 16px;
       height: 16px;
       border-radius: 50%;
@@ -1567,6 +1595,7 @@ a.Millwright-name {
 
   input:checked + .Millwright-src-track { background: var(--primary-color); }
   input:checked + .Millwright-src-track span { transform: translateX(16px); }
+  &:dir(rtl) input:checked + .Millwright-src-track span { transform: translateX(-16px); }
   input:focus-visible + .Millwright-src-track { box-shadow: 0 0 0 3px @mw-primary-soft; }
 }
 
@@ -1611,7 +1640,7 @@ a.Millwright-name {
 
   strong { font-weight: 700; }
   > span:not(.Millwright-src-logo):not(.Millwright-src-count) { color: var(--muted-color); }
-  .Millwright-src-count { margin-left: 2px; }
+  .Millwright-src-count { margin-inline-start: 2px; }
 }
 
 .Millwright-src-logo--sm {
@@ -1642,7 +1671,8 @@ a.Millwright-name {
   align-items: center;
   gap: 8px;
   min-height: 42px;
-  padding: 6px 6px 6px 12px;
+  padding-block: 6px;
+  padding-inline: 12px 6px;
   border: 1px solid @mw-border;
   border-radius: 9px;
   background: var(--body-bg);
@@ -1733,7 +1763,7 @@ a.Millwright-name {
   box-shadow: none !important;
 }
 
-.Millwright-checkNow .fa-spin { margin-right: 6px; }
+.Millwright-checkNow .fa-spin { margin-inline-end: 6px; }
 
 .Millwright-checkPrompt { flex-basis: 100%; margin: 0; font-weight: 600; color: var(--text-color); }
 .Millwright-checkline--overdue { border-color: var(--primary-color); }
@@ -1767,7 +1797,7 @@ a.Millwright-name {
   font-size: 13px;
 
   li { overflow-wrap: anywhere; }
-  .Millwright-pkg { margin: 0 6px 0 4px; }
+  .Millwright-pkg { margin-block: 0; margin-inline: 4px 6px; }
 }
 
 .Millwright-historyVersions { color: var(--muted-color); white-space: nowrap; }
@@ -1813,7 +1843,7 @@ a.Millwright-name {
 
   h1, h2, h3 { font-size: 15px; margin: 14px 0 6px; }
   h4, h5, h6 { font-size: 14px; margin: 12px 0 4px; }
-  ul, ol { padding-left: 22px; }
+  ul, ol { padding-inline-start: 22px; }
   pre { white-space: pre-wrap; }
   table { display: block; overflow-x: auto; }
 }
