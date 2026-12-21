@@ -9,6 +9,7 @@ import Button from 'flarum/common/components/Button';
 import type RequestError from 'flarum/common/utils/RequestError';
 import type Mithril from 'mithril';
 import { confirmAction } from './ConfirmModal';
+import RunLog from './RunLog';
 
 const PHASES = ['plan', 'fetch', 'apply', 'finalise'];
 
@@ -223,7 +224,8 @@ export default class RunPanel extends Component<RunPanelAttrs> {
         {this.reason(run, failed, rolled)}
         {this.notices(ended)}
         {this.actions(run, done, rolled, failed)}
-        {this.log(run, failed || rolled)}
+        {/* Keyed in its own fragment: the next run starts following again. */}
+        {[<RunLog key={run.id} lines={run.log || []} open={failed || rolled} />]}
       </div>
     );
   }
@@ -420,24 +422,6 @@ export default class RunPanel extends Component<RunPanelAttrs> {
         ) : null}
       </div>
     ) : null;
-  }
-
-  /**
-   * The step-by-step log, for the curious: the phases and the bar above
-   * already say what is happening (ClaudiusH, 2026-10-09). Open on a
-   * failure, where it is the evidence.
-   */
-  log(run: Run, open: boolean) {
-    return (
-      <details className="Millwright-details" open={open}>
-        <summary>{app.translator.trans('ernestdefoe-millwright.admin.run.details')}</summary>
-        <ol className="Millwright-log">
-          {(run.log || []).map((line, i) => (
-            <li key={i}>{line}</li>
-          ))}
-        </ol>
-      </details>
-    );
   }
 
   /**
