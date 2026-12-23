@@ -135,12 +135,17 @@ class StartController implements RequestHandlerInterface
             ? (string) Arr::get($body, 'mode')
             : 'update';
 
-        $this->refuseWhatCannotRun($packages, $mode);
-
         $handOver = '';
         $requirements = null;
+        $alone = $mode === 'update' && ! in_array('flarum/core', $packages, true) && filter_var(Arr::get($body, 'handOver', false), FILTER_VALIDATE_BOOL);
 
-        if ($mode === 'update' && in_array('flarum/core', $packages, true)) {
+        if ($alone) {
+            [$packages, $handOver] = $this->handOverAlone();
+        }
+
+        $this->refuseWhatCannotRun($packages, $mode);
+
+        if ($mode === 'update' && ! $alone && in_array('flarum/core', $packages, true)) {
             [$packages, $handOver, $requirements] = $this->coreUpdate($packages, $body);
         }
 
@@ -255,6 +260,24 @@ class StartController implements RequestHandlerInterface
         }
 
         return [$packages, $handOver, $prerelease ? CorePrerelease::requirements(StateFile::read($this->paths->base.'/composer.json'), $target, $packages, $bundled) : null];
+    }
+
+    /**
+     * The hand-over by itself, for a forum already on Flarum 2.1 or newer:
+     * the same run as inside "Update Flarum", at the version installed. Only
+     * when this site's own lock says it is due, whatever the request names.
+     *
+     * @return array{0: list<string>, 1: string} the packages and the hand-over target
+     */
+    protected function handOverAlone(): array
+    {
+        $installed = HandOver::dueNow(array_values((array) (StateFile::read($this->paths->base.'/composer.lock')['packages'] ?? [])));
+
+        if ($installed === null) {
+            throw new RefusedException($this->translator->trans('ernestdefoe-millwright.api.start.no_hand_over'), 'nothing_to_hand_over');
+        }
+
+        return [[HandOver::EXTENSION_MANAGER, HandOver::MILLWRIGHT], $installed];
     }
 
     /**

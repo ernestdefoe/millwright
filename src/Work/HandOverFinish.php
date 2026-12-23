@@ -2,7 +2,6 @@
 
 namespace ErnestDefoe\Millwright\Work;
 
-use ErnestDefoe\Millwright\Host\FlarumUpdater;
 use ErnestDefoe\Millwright\Host\SiteHealth;
 use ErnestDefoe\Millwright\Host\StateFile;
 use ErnestDefoe\Millwright\Host\StorageDir;
@@ -25,12 +24,12 @@ use Illuminate\Contracts\Cache\Repository as Cache;
  *
  *   - where processes can be started, `php flarum migrate`, `assets:publish`
  *     and `cache:clear`, each a new process on the new code;
- *   - where they cannot, Flarum's own updater migrates in a fresh request
- *     (through the Extension Manager's early bootstrap, which honours the same
- *     one-time token), and the rest is done on disk: the changed extensions'
+ *   - where they cannot, the changed extensions' migrations run here through
+ *     Flarum's own migrator (the core bridge has migrated Flarum itself), and
+ *     the rest is done on disk: the changed extensions'
  *     public assets are copied, the cache store and Flarum's storage caches
- *     are emptied, and the bundle manifest is removed so the next request
- *     compiles every bundle on the new code (RevisionCompiler::getUrl).
+ *     are emptied, and the bundles' revisions are forgotten so the next
+ *     request compiles every bundle on the new code (RevisionCompiler::getUrl).
  *
  * When it succeeds the run has nothing left to finalise (ComposerSteps), and
  * StepRunner ends it in the same call. When it fails, or the new Flarum's pages
@@ -41,6 +40,9 @@ class HandOverFinish
 {
     /** Beside the run: the hand-over was finished in its swap step. */
     public const MARKER = 'handed-over.json';
+
+    /** Flarum 2's asset revisions (Flarum\Frontend\Compiler\DatabaseVersioner::TABLE). */
+    protected const REVISIONS = 'asset_revisions';
 
     public function __construct(
         protected RunContext $run,
@@ -65,6 +67,7 @@ class HandOverFinish
         $this->assertFrontendBuilds();
         $this->endSwap();
         StateFile::write($this->run->workDir.'/'.self::MARKER, ['finished' => time()]);
+        $this->recordCoreForUndo();
 
         return $this->run->translator->trans('ernestdefoe-millwright.api.composer.hand_over_finished');
     }
@@ -74,7 +77,7 @@ class HandOverFinish
      * cannot be built on the new Flarum (an extension calling a method it removed) fails only when one is
      * compiled (dev, 2026-12-06: every asset compile failed while / still answered from the old bundles).
      * The forum page is asked for, which compiles its bundles on the new code, and the forum's and admin's
-     * bundles must then be in the manifest.
+     * bundles must then have a revision.
      */
     protected function assertFrontendBuilds(): void
     {
@@ -88,7 +91,7 @@ class HandOverFinish
             }
         }
 
-        $manifest = StateFile::read($this->run->forum->container->make(Paths::class)->public.'/assets/rev-manifest.json');
+        $manifest = $this->revisions();
         $bundles = $this->run->composer->processes() ? ['forum.js', 'forum.css', 'admin.js', 'admin.css'] : ['forum.js', 'forum.css'];
         $missing = array_values(array_filter($bundles, fn (string $b) => empty($manifest[$b])));
 
@@ -113,7 +116,7 @@ class HandOverFinish
     protected function onDisk(): void
     {
         $run = $this->run;
-        $this->migrateThroughUpdater();
+        $this->migrateChangedExtensions();
 
         $paths = $run->forum->container->make(Paths::class);
         $this->publishChangedAssets($paths->public.'/assets/extensions');
@@ -124,12 +127,67 @@ class HandOverFinish
             array_map('unlink', glob($paths->storage.'/'.$dir.'/*') ?: []);
         }
 
-        @unlink($paths->public.'/assets/rev-manifest.json');
+        $this->forgetRevisions($paths->public.'/assets/rev-manifest.json');
     }
 
-    protected function migrateThroughUpdater(): void
+    /**
+     * The compiled bundles' revisions. Flarum 2 keeps them in a table
+     * (DatabaseVersioner) and never writes rev-manifest.json, so reading only
+     * the file failed every hand-over on a forum that hadn't kept one from 1.x.
+     *
+     * @return array<string,string>
+     */
+    protected function revisions(): array
     {
-        (new FlarumUpdater($this->run->translator, $this->http, $this->run->siteUrl, $this->run->storagePath))->migrate();
+        $db = $this->run->forum->db;
+
+        if ($db->getSchemaBuilder()->hasTable(self::REVISIONS)) {
+            return $db->table(self::REVISIONS)->pluck('revision', 'file')->all();
+        }
+
+        return StateFile::read($this->run->forum->container->make(Paths::class)->public.'/assets/rev-manifest.json');
+    }
+
+    /** With no revision recorded, the next request compiles every bundle on the new code (RevisionCompiler::getUrl). */
+    protected function forgetRevisions(string $manifest): void
+    {
+        $db = $this->run->forum->db;
+
+        if ($db->getSchemaBuilder()->hasTable(self::REVISIONS)) {
+            $db->table(self::REVISIONS)->delete();
+        }
+
+        @unlink($manifest);
+    }
+
+    /**
+     * The migrations of the extensions this run moved that are now enabled:
+     * the Extension Manager's above all, enabled only after the core bridge
+     * migrated. Flarum's updater can't run them: it answers only while the
+     * database records an older Flarum than the files, which the bridge has
+     * just put right, and which a hand-over on Flarum 2.1 never changes. Asking
+     * it again was a 405 on every host without proc_open (2026-12-23). So they
+     * run here, from the new files, through Flarum's own migrator.
+     */
+    protected function migrateChangedExtensions(): void
+    {
+        $forum = $this->run->forum;
+        $enabled = json_decode((string) $forum->db->table('settings')->where('key', 'extensions_enabled')->value('value'), true);
+
+        foreach ($this->run->plan() as $change) {
+            $dir = $this->run->vendor().'/'.$change->package;
+            $json = StateFile::read($dir.'/composer.json');
+
+            if ($change->op === Change::REMOVE || ($json['type'] ?? null) !== 'flarum-extension') {
+                continue;
+            }
+
+            $extension = new Extension($dir, $json);
+
+            if (in_array($extension->getId(), is_array($enabled) ? $enabled : [], true) && $extension->hasMigrations()) {
+                $forum->extensions->migrate($extension);
+            }
+        }
     }
 
     /** What `assets:publish` copies, for the packages this update changed: each one's own `assets/` folder. */
@@ -152,6 +210,27 @@ class HandOverFinish
             $dest = $to.'/'.substr($item->getPathname(), strlen($from) + 1);
             $item->isDir() ? @mkdir($dest, 0775, true) : copy($item->getPathname(), $dest);
         }
+    }
+
+    /**
+     * The Flarum version this run finished on, where the Extension Manager
+     * looks for it: it offers Undo only for a run whose record names the Flarum
+     * that is installed (RunStore::undoable(), `<run>.json.core`), and Millwright
+     * never wrote one, so a hand-over could not be undone at all (2026-12-23).
+     * The same `pretty_version#reference` it reads from installed.php.
+     */
+    protected function recordCoreForUndo(): void
+    {
+        $php = (string) @file_get_contents($this->run->vendor().'/composer/installed.php');
+
+        if ($this->run->storagePath === ''
+            || ! preg_match("/'flarum\\/core'\\s*=>\\s*array\\s*\\(([^()]*)/", $php, $core)
+            || ! preg_match("/'pretty_version'\\s*=>\\s*'([^']+)'/", $core[1], $version)) {
+            return;
+        }
+
+        $record = $version[1].(preg_match("/'reference'\\s*=>\\s*'([^']+)'/", $core[1], $reference) ? '#'.$reference[1] : '');
+        @file_put_contents(StorageDir::of($this->run->storagePath).'/runs/'.$this->run->runId().'.json.core', $record);
     }
 
     /**

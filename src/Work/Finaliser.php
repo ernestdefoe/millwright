@@ -93,6 +93,49 @@ class Finaliser
             return $inside === null ? $same : $same.'. '.$inside();
         }
 
+        return $this->protect(function () use ($run, $was, $inside): string {
+            $now = $this->migrateCore();
+
+            if ($now === $was) {
+                throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.core_db_unchanged', ['version' => $was]));
+            }
+
+            $moved = $run->translator->trans('ernestdefoe-millwright.api.composer.core_moved', ['from' => $was, 'to' => $now]);
+
+            return $inside === null ? $moved : $moved.'. '.$inside();
+        }, $ledger, $guard, 'core_db_failed');
+    }
+
+    /**
+     * The hand-over by itself, on a forum already on Flarum 2.1: no core
+     * moves, but its finish migrates the Extension Manager and changes the
+     * enabled list, so a failure is put back database and all, as inside the
+     * core bridge, rather than files only.
+     *
+     * @param \Closure(): string $inside the hand-over's finish
+     * @param \Closure(): void|null $guard as for bridgeCore()
+     */
+    public function bridgeHandOver(\Closure $inside, ?\Closure $guard = null): string
+    {
+        $ledger = new MigrationLedger($this->run->translator, $this->run->workDir);
+        $ledger->before($this->run->forum);
+
+        return $this->protect($inside, $ledger, $guard, 'hand_over_failed');
+    }
+
+    /**
+     * Run $work with the bridge's protection: marked as started (so a failure is
+     * never put back as files only), and on failure the migrations it ran
+     * recorded, the enabled list as it was, and everything put back by the
+     * migration-aware Restore.
+     *
+     * @param \Closure(): string $work
+     * @param string $failed the message key, `core_db_failed` or `hand_over_failed` (+ `_undone`)
+     */
+    protected function protect(\Closure $work, MigrationLedger $ledger, ?\Closure $guard, string $failed): string
+    {
+        $run = $this->run;
+
         $flag = $run->workDir.'/'.ComposerSteps::BRIDGE_STARTED;
         if (@file_put_contents($flag, (string) time()) === false) {
             throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.fs.write_failed', ['path' => $flag]));
@@ -108,15 +151,7 @@ class Finaliser
         $enabledBefore = $run->forum->settings->get('extensions_enabled');
 
         try {
-            $now = $this->migrateCore();
-
-            if ($now === $was) {
-                throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.core_db_unchanged', ['version' => $was]));
-            }
-
-            $moved = $run->translator->trans('ernestdefoe-millwright.api.composer.core_moved', ['from' => $was, 'to' => $now]);
-
-            return $inside === null ? $moved : $moved.'. '.$inside();
+            return $work();
         } catch (Throwable $e) {
             /*
              * What migrate did run before it failed, recorded while the new
@@ -140,7 +175,7 @@ class Finaliser
             $restore = $run->restore();
 
             if ($restore === null || ! $restore->possible()) {
-                throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed', ['error' => $e->getMessage()]).$unrecorded);
+                throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.'.$failed, ['error' => $e->getMessage()]).$unrecorded);
             }
 
             /*
@@ -161,7 +196,7 @@ class Finaliser
             });
 
             throw new Reverted(
-                $run->translator->trans('ernestdefoe-millwright.api.composer.core_db_failed_undone', ['error' => $e->getMessage()]).($done['note'] !== null ? ' '.$done['note'] : '').$unrecorded,
+                $run->translator->trans('ernestdefoe-millwright.api.composer.'.$failed.'_undone', ['error' => $e->getMessage()]).($done['note'] !== null ? ' '.$done['note'] : '').$unrecorded,
                 $done['undone']
             );
         }

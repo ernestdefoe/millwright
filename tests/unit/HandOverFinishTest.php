@@ -49,9 +49,10 @@ class HandOverFinishTest extends TestCase
     }
 
     /**
-     * Where no process can be started, everything after the updater's migrate is done on disk, with no old
-     * code compiling anything: the changed extensions' assets copied, the caches emptied, and the bundle
-     * manifest removed so the next request compiles every bundle on the new code.
+     * Where no process can be started, the changed extensions are migrated here and the rest is done on disk,
+     * with no old code compiling anything: their assets copied, the caches emptied, and the bundles' revisions
+     * forgotten (Flarum 2 keeps them in asset_revisions, not rev-manifest.json) so the next request compiles
+     * every bundle on the new code.
      */
     public function test_without_processes_it_finishes_on_disk(): void
     {
@@ -67,11 +68,16 @@ class HandOverFinishTest extends TestCase
         $cache->forever('flarum.formatter', 'stale');
         $run->forum->container->instance(Paths::class, new Paths(['base' => $p, 'public' => "$p/public", 'storage' => "$p/storage", 'vendor' => "$p/vendor"]));
         $run->forum->container->instance(Cache::class, $cache);
+        $run->forum->db->getSchemaBuilder()->create('asset_revisions', function ($table) {
+            $table->string('file')->primary();
+            $table->string('revision')->nullable();
+        });
+        $run->forum->db->table('asset_revisions')->insert([['file' => 'forum.js', 'revision' => 'abc'], ['file' => 'admin.js', 'revision' => 'def']]);
 
         $finish = new class($run, new Client()) extends HandOverFinish {
             public bool $migrated = false;
 
-            protected function migrateThroughUpdater(): void
+            protected function migrateChangedExtensions(): void
             {
                 $this->migrated = true;
             }
@@ -79,6 +85,7 @@ class HandOverFinishTest extends TestCase
         (fn () => $this->onDisk())->call($finish);
 
         $this->assertTrue($finish->migrated);
+        $this->assertSame(0, $run->forum->db->table('asset_revisions')->count());
         $this->assertFileExists("$p/public/assets/extensions/fof-pwa/icons/192.png");
         $this->assertNull($cache->get('flarum.formatter'));
         $this->assertSame([], glob("$p/storage/formatter/*"));
@@ -108,6 +115,29 @@ class HandOverFinishTest extends TestCase
         (fn () => $this->assertFrontendBuilds())->call($finish);
     }
 
+    /* Flarum 2 records revisions in a table and writes no manifest: read from the file only, every hand-over on a forum that never ran Flarum 1 failed here. */
+    public function test_the_bundles_are_read_from_flarum_2s_revisions_table(): void
+    {
+        $p = $this->dir.'/project';
+        $run = $this->context();
+        $run->forum->container->instance(Paths::class, new Paths(['base' => $p, 'public' => "$p/public", 'storage' => "$p/storage", 'vendor' => "$p/vendor"]));
+        $run->forum->db->getSchemaBuilder()->create('asset_revisions', function ($table) {
+            $table->string('file')->primary();
+            $table->string('revision')->nullable();
+        });
+        $finish = new HandOverFinish($run, new Client());
+        $all = $run->composer->processes() ? ['forum.js', 'forum.css', 'admin.js', 'admin.css'] : ['forum.js', 'forum.css'];
+        @unlink("$p/public/assets/rev-manifest.json");
+
+        $run->forum->db->table('asset_revisions')->insert(array_map(fn ($b) => ['file' => $b, 'revision' => 'abc'], $all));
+        (fn () => $this->assertFrontendBuilds())->call($finish);
+
+        $run->forum->db->table('asset_revisions')->where('file', 'forum.css')->delete();
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('forum.css');
+        (fn () => $this->assertFrontendBuilds())->call($finish);
+    }
+
     /** Wired: the finish runs inside the core bridge, whose failure path puts everything back. */
     public function test_the_hand_over_finishes_inside_the_bridge(): void
     {
@@ -115,7 +145,8 @@ class HandOverFinishTest extends TestCase
         $bridge = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/Finaliser.php');
 
         $this->assertStringContainsString('return $this->finaliser->bridgeCore($handOverNotes, ', $steps);
-        $this->assertMatchesRegularExpression('/try \{[\s\S]*?\$inside\(\)[\s\S]*?\} catch \(Throwable \$e\)/', $bridge);
+        $this->assertMatchesRegularExpression('/\$inside\(\)[\s\S]*?\$this->protect\(/', $bridge);
+        $this->assertMatchesRegularExpression('/function protect\([\s\S]*?try \{\s*return \$work\(\);\s*\} catch \(Throwable \$e\)/', $bridge);
         $finish = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/HandOverFinish.php');
         $this->assertMatchesRegularExpression('/\$this->assertFrontendBuilds\(\);[\s\S]*?self::MARKER/', $finish, 'checked before it is marked finished');
     }
@@ -134,7 +165,7 @@ class HandOverFinishTest extends TestCase
     {
         $steps = (string) file_get_contents(dirname(__DIR__, 2).'/src/Work/ComposerSteps.php');
 
-        $this->assertMatchesRegularExpression('/HandOver::enabled\([\s\S]*handed_over[\s\S]*\$this->finaliser->finishHandOver\(\)/', $steps);
+        $this->assertMatchesRegularExpression('/HandOver::enabled\([\s\S]*\$this->finaliser->finishHandOver\(\)[\s\S]*HandOverUndone::remember[\s\S]*handed_over/', $steps);
     }
 
     private function context(): \ErnestDefoe\Millwright\Work\RunContext

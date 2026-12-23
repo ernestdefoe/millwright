@@ -2,6 +2,7 @@
 
 namespace ErnestDefoe\Millwright\Console;
 
+use ErnestDefoe\Millwright\Console\Concerns\HandsOver;
 use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Host\Capability;
 use ErnestDefoe\Millwright\Host\PhpBinary;
@@ -51,6 +52,8 @@ use Symfony\Component\Console\Input\InputOption;
  */
 class UpdateCommand extends AbstractCommand
 {
+    use HandsOver;
+
     /**
      * Log lines already printed, by index.
      *
@@ -101,6 +104,7 @@ class UpdateCommand extends AbstractCommand
                 InputOption::VALUE_NONE,
                 'Allow installed pre-releases that the minimum stability no longer allows, by adding a stability flag to their requirements (for example ^2.0@beta). Without it, such a forum is refused, because Composer will not update anything while they are installed.'
             )
+            ->addOption('hand-over', null, InputOption::VALUE_NONE, 'On Flarum 2.1 or newer: hand over to Flarum\'s own Extension Manager (installed or updated, enabled in Millwright\'s place, Millwright removed). Undo it from the Extension Manager\'s page.')
             ->addOption('resume', null, InputOption::VALUE_NONE, 'Drive the run already in progress instead of starting a new one.')
             ->addOption('timeout', null, InputOption::VALUE_REQUIRED, 'Stop waiting after this many seconds.', '3600');
     }
@@ -109,6 +113,10 @@ class UpdateCommand extends AbstractCommand
     {
         if ($this->input->getOption('resume')) {
             return $this->resume();
+        }
+
+        if ($this->input->getOption('hand-over')) {
+            return $this->handOverAlone();
         }
 
         $named = $this->packagesNamed();
@@ -158,6 +166,8 @@ class UpdateCommand extends AbstractCommand
                  * runs this nightly should not page anyone over it.
                  */
                 $this->info('Everything the last check knows about is already up to date.');
+
+                $this->suggestHandOver();
 
                 if ($this->check()->isStale()) {
                     $this->info('That check is no longer fresh, though — run millwright:check --force first.');
@@ -518,10 +528,10 @@ class UpdateCommand extends AbstractCommand
      * @param list<string> $packages
      * @param \Closure(): array<string,string> $repin
      */
-    protected function begin(array $packages, \Closure $repin): int
+    protected function begin(array $packages, \Closure $repin, string $handOver = ''): int
     {
         try {
-            $run = $this->starter->start($packages, 'update', $repin, (bool) $this->input->getOption('allow-prereleases'));
+            $run = $this->starter->start($packages, 'update', $repin, (bool) $this->input->getOption('allow-prereleases'), $handOver);
         } catch (RefusedException $e) {
             $message = $e->getMessage();
             $this->error(str_ends_with($message, 'Nothing was started.') ? $message : $message.' Nothing was started.');

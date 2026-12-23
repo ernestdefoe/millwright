@@ -3,6 +3,7 @@
 namespace ErnestDefoe\Millwright\Plan;
 
 use Composer\Semver\Comparator;
+use Composer\Semver\Constraint\Constraint;
 use Composer\Semver\VersionParser;
 
 /**
@@ -57,24 +58,69 @@ class HandOver
     }
 
     /**
-     * Whether updating Flarum to $target should hand over: Flarum 2.1 or newer
-     * (its pre-releases too), Millwright installed, the Extension Manager not.
+     * Whether Flarum at $target should hand over: Flarum 2.1 or newer (its
+     * pre-releases too), Millwright installed, and the Extension Manager either
+     * missing or older than 2.1. Flarum 2.0's own Extension Manager is a
+     * different package under the same name: a forum that had it beside
+     * Millwright still has to be handed over, or "Update Flarum" moves Flarum
+     * and leaves both behind (Claudius, discuss.flarum.org d/40745).
+     *
+     * $target is the version an update moves Flarum to, or the installed one
+     * for a forum that is already on 2.1.
      *
      * @param list<array<string,mixed>> $lockPackages composer.lock's packages
      */
     public static function due(array $lockPackages, string $target): bool
     {
+        if (! self::isNew($target)) {
+            return false;
+        }
+
+        $versions = array_column($lockPackages, 'version', 'name');
+
+        if (! array_key_exists(self::MILLWRIGHT, $versions)) {
+            return false;
+        }
+
+        $manager = $versions[self::EXTENSION_MANAGER] ?? null;
+
+        return $manager === null || self::isOld((string) $manager);
+    }
+
+    /**
+     * The installed Flarum when this forum is due a hand-over on its own (it is
+     * already on 2.1 or newer with Millwright still here), or null.
+     *
+     * @param list<array<string,mixed>> $lockPackages composer.lock's packages
+     */
+    public static function dueNow(array $lockPackages): ?string
+    {
+        $installed = CoreUpgrade::installedCore($lockPackages);
+
+        return self::due($lockPackages, $installed) ? $installed : null;
+    }
+
+    /** Flarum 2.1 or newer, its pre-releases and dev branches included. */
+    protected static function isNew(string $version): bool
+    {
         try {
-            $version = (new VersionParser())->normalize($target);
+            return Comparator::greaterThanOrEqualTo((new VersionParser())->normalize($version), '2.1.0.0-dev');
+        } catch (\UnexpectedValueException) {
+            return false;
+        }
+    }
+
+    /** An Extension Manager older than 2.1. A version that can't be read (`dev-main`) isn't counted as old. */
+    protected static function isOld(string $version): bool
+    {
+        try {
+            $normalized = (new VersionParser())->normalize($version);
         } catch (\UnexpectedValueException) {
             return false;
         }
 
-        $names = array_column($lockPackages, 'name');
-
-        return Comparator::greaterThanOrEqualTo($version, '2.1.0.0-dev')
-            && in_array(self::MILLWRIGHT, $names, true)
-            && ! in_array(self::EXTENSION_MANAGER, $names, true);
+        // A named branch sorts below every release, which says nothing about which one it is.
+        return ! str_starts_with($normalized, 'dev-') && Comparator::lessThan($normalized, '2.1.0.0-dev');
     }
 
     /**
@@ -95,6 +141,11 @@ class HandOver
     /**
      * composer.json with the Extension Manager required and Millwright removed.
      *
+     * A requirement already there is kept when it admits $target (`*`, `^2.0`),
+     * and raised when it can't (an exact `2.0.1` or `~2.0.0` from Flarum 2.0's
+     * own Extension Manager would fail the resolve). A pre-release target is
+     * always written out: only its own constraint lets Composer pick a beta.
+     *
      * @param array<string,mixed> $json
      * @return array<string,mixed>
      */
@@ -102,9 +153,32 @@ class HandOver
     {
         $require = (array) ($json['require'] ?? []);
         unset($require[self::MILLWRIGHT]);
-        $require[self::EXTENSION_MANAGER] ??= self::requirement($target);
+
+        $existing = $require[self::EXTENSION_MANAGER] ?? null;
+
+        if (! is_string($existing) || ! self::admits($existing, $target)) {
+            $require[self::EXTENSION_MANAGER] = self::requirement($target);
+        }
+
         $json['require'] = $require;
 
         return $json;
+    }
+
+    protected static function admits(string $constraint, string $target): bool
+    {
+        $target = ltrim($target, 'vV');
+
+        if (VersionParser::parseStability($target) !== 'stable') {
+            return false;
+        }
+
+        try {
+            $parser = new VersionParser();
+
+            return $parser->parseConstraints($constraint)->matches(new Constraint('==', $parser->normalize($target)));
+        } catch (\UnexpectedValueException) {
+            return false;
+        }
     }
 }

@@ -5,6 +5,7 @@ namespace ErnestDefoe\Millwright;
 use ErnestDefoe\Millwright\Host\StorageDir;
 use ErnestDefoe\Millwright\Run\Continuation;
 use ErnestDefoe\Millwright\Run\Drivers;
+use ErnestDefoe\Millwright\Run\HandOverUndone;
 use ErnestDefoe\Millwright\Run\RunStore;
 use ErnestDefoe\Millwright\Run\StepRunner;
 use ErnestDefoe\Millwright\Run\StepsFactory;
@@ -60,11 +61,18 @@ class MillwrightServiceProvider extends AbstractServiceProvider
     /** Continuation, when a run is waiting for a driver. One stat per web request otherwise. */
     public function boot(): void
     {
+        $paths = $this->container->make(Paths::class);
+
+        // One stat: an undo of the hand-over leaves its database half here (Run\HandOverUndone).
+        if (is_file(StorageDir::of($paths->storage).'/'.HandOverUndone::NOTE)) {
+            HandOverUndone::finish($this->container->make(TranslatorInterface::class), $paths, $this->container->make(Forum::class), $this->container->make(RunStore::class));
+        }
+
         if (PHP_SAPI === 'cli' || ! Continuation::canFinishResponseEarly()) {
             return;
         }
 
-        $runs = StorageDir::of($this->container->make(Paths::class)->storage).'/runs';
+        $runs = StorageDir::of($paths->storage).'/runs';
         $id = Continuation::due($runs, time());
 
         if ($id !== null) {

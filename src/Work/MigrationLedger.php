@@ -5,6 +5,7 @@ namespace ErnestDefoe\Millwright\Work;
 use ErnestDefoe\Millwright\Exception\RefusedException;
 use ErnestDefoe\Millwright\Host\StateFile;
 use Flarum\Database\Migrator;
+use Flarum\Extension\Extension;
 use Flarum\Extension\ExtensionManager;
 use Flarum\Locale\TranslatorInterface;
 use Illuminate\Database\ConnectionInterface;
@@ -277,9 +278,35 @@ class MigrationLedger
 
     protected function liveDir(?string $extension, ExtensionManager $extensions, string $vendorPath): string
     {
-        return $extension === null
-            ? $vendorPath.'/flarum/core/migrations'
-            : $extensions->getExtension($extension)?->getPath().'/migrations';
+        if ($extension === null) {
+            return $vendorPath.'/flarum/core/migrations';
+        }
+
+        $path = $extensions->getExtension($extension)?->getPath() ?? self::installedPath($extension, $vendorPath);
+
+        return $path.'/migrations';
+    }
+
+    /**
+     * An extension this run installed is unknown to the forum that booted before
+     * it arrived, so its folder is found from Composer's record instead. Without
+     * it no copy of its migrations was kept, and an undo or a put-back refused
+     * them as having no down step (a hand-over that installs the Extension
+     * Manager, 2026-12-23).
+     */
+    protected static function installedPath(string $extension, string $vendorPath): string
+    {
+        $installed = StateFile::read($vendorPath.'/composer/installed.json');
+
+        foreach ((array) ($installed['packages'] ?? $installed) as $package) {
+            $name = is_array($package) ? (string) ($package['name'] ?? '') : '';
+
+            if ($name !== '' && Extension::nameToId($name) === $extension) {
+                return $vendorPath.'/'.$name;
+            }
+        }
+
+        return $vendorPath.'/'.$extension;
     }
 
     protected function copyDir(?string $extension): string

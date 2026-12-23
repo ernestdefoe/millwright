@@ -158,4 +158,23 @@ class MigrationLedgerTest extends TestCase
     {
         return (new ReflectionClass(ExtensionManager::class))->newInstanceWithoutConstructor();
     }
+
+    /* Installed by this run (the Extension Manager, by a hand-over): unknown to the forum that booted before it arrived. */
+    public function test_a_migration_from_an_extension_this_run_installed_is_kept_for_undo(): void
+    {
+        $vendor = $this->dir.'/vendor';
+        mkdir($vendor.'/composer', 0775, true);
+        mkdir($vendor.'/acme/gadget/migrations', 0775, true);
+        file_put_contents($vendor.'/composer/installed.json', json_encode(['packages' => [['name' => 'acme/gadget']]]));
+        file_put_contents($vendor.'/acme/gadget/migrations/2026_12_23_000000_add_gadgets.php', "<?php return ['up' => fn () => null, 'down' => fn () => null];");
+        file_put_contents($this->dir.'/work/migrations.before.json', json_encode(['migrations' => [], 'version' => '2.0.2']));
+        $this->db->table('migrations')->insert(['migration' => '2026_12_23_000000_add_gadgets', 'extension' => 'acme-gadget']);
+
+        $extensions = $this->createStub(ExtensionManager::class);
+        $extensions->method('getExtension')->willReturn(null);
+
+        (new MigrationLedger(EnglishTranslator::make(), $this->dir.'/work'))->after($this->db, $extensions, $vendor, new \Psr\Log\NullLogger());
+
+        $this->assertFileExists($this->dir.'/work/migrations/acme-gadget/2026_12_23_000000_add_gadgets.php');
+    }
 }

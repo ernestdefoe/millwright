@@ -181,6 +181,8 @@ export interface CorePayload {
   /** The newest Flarum beta or RC, offered beside the stable release as its own button. */
   prerelease?: { from: string; to: string } | null;
   preflight: Preflight | null;
+  /** Already on Flarum 2.1 with Millwright still here: the hand-over is offered on its own. */
+  handOverNow?: boolean;
 }
 
 /** Whether a package's newest release says it works with this Flarum. */

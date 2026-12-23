@@ -118,8 +118,21 @@ class Swapper
         }
 
         $copy = rtrim($this->vendorDir, '/').'/'.self::EARLY_COPY;
-        $template = (string) @file_get_contents(dirname(__DIR__, 2).'/bootstrap/early.php');
-        $source = str_replace('$trashName = null;', '$trashName = '.var_export($own[0]->trashName(), true).';', $template);
+        $trashName = var_export($own[0]->trashName(), true);
+        $template = @file_get_contents(dirname(__DIR__, 2).'/bootstrap/early.php');
+
+        /*
+         * A put-back guards again after the swap has moved this package's own
+         * files away: the copy the swap wrote for this same change is the one to
+         * keep (a hand-over's put-back failed on the missing template, 2026-12-23).
+         */
+        if ($template === false && str_contains((string) @file_get_contents($copy), '$trashName = '.$trashName.';')) {
+            AutoloadFiles::redirect($this->vendorDir, self::OWN_BOOTSTRAP, self::EARLY_COPY);
+
+            return;
+        }
+
+        $source = str_replace('$trashName = null;', '$trashName = '.$trashName.';', (string) $template);
 
         if (! str_contains($source, '$trashName = \'') || @file_put_contents($copy.'.tmp', $source) !== strlen($source) || ! @rename($copy.'.tmp', $copy)) {
             @unlink($copy.'.tmp');

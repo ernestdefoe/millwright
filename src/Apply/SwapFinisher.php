@@ -49,6 +49,17 @@ class SwapFinisher
         $src = dirname(__DIR__);
         $prefix = 'ErnestDefoe\\Millwright\\';
 
+        /*
+         * Called again by a put-back once the swap has moved this package away:
+         * this request loaded every class before the move, and a fresh one loads
+         * them from where the early bootstrap found the package. Walking the
+         * missing folder threw, hid why the update failed and left the forum down
+         * (a hand-over on a host without proc_open, 2026-12-23).
+         */
+        if (! is_dir($src)) {
+            return;
+        }
+
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($src, \FilesystemIterator::SKIP_DOTS)) as $file) {
             if ($file->getExtension() === 'php') {
                 $name = $prefix.str_replace('/', '\\', substr($file->getPathname(), strlen($src) + 1, -4));

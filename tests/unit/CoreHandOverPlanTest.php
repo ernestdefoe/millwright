@@ -51,6 +51,32 @@ class CoreHandOverPlanTest extends TestCase
         $this->assertFalse(HandOver::due($lock, 'not a version'));
     }
 
+    /* Flarum 2.0's own Extension Manager beside Millwright: "Update Flarum" moved Flarum and left both (Claudius, discuss d/40745). */
+    public function test_an_extension_manager_older_than_2_1_is_still_handed_over(): void
+    {
+        $lock = [['name' => 'flarum/core', 'version' => 'v2.0.2'], ['name' => HandOver::MILLWRIGHT, 'version' => 'v1.26.6']];
+        $with = fn (string $version) => array_merge($lock, [['name' => HandOver::EXTENSION_MANAGER, 'version' => $version]]);
+
+        $this->assertTrue(HandOver::due($with('v2.0.1'), '2.1.0'));
+        $this->assertTrue(HandOver::due($with('v2.0.1'), 'v2.1.0-beta.5'));
+        $this->assertFalse(HandOver::due($with('v2.1.0-beta.5'), '2.1.0'), 'a 2.1 pre-release is the new one');
+        $this->assertFalse(HandOver::due($with('2.x-dev'), '2.1.0'));
+        $this->assertFalse(HandOver::due($with('dev-main'), '2.1.0'), 'an unreadable version is not counted as old');
+        $this->assertFalse(HandOver::due($with('v2.0.1'), '2.0.3'), 'not before Flarum 2.1');
+    }
+
+    /* A forum already on Flarum 2.1 with Millwright still there: due at the version it runs. */
+    public function test_a_forum_already_on_2_1_is_due_at_its_own_version(): void
+    {
+        $lock = [['name' => 'flarum/core', 'version' => 'v2.1.0'], ['name' => HandOver::MILLWRIGHT, 'version' => 'v1.26.6']];
+
+        $this->assertTrue(HandOver::due($lock, CoreUpgrade::installedCore($lock)));
+        $this->assertTrue(HandOver::due(array_merge($lock, [['name' => HandOver::EXTENSION_MANAGER, 'version' => 'v2.0.1']]), 'v2.1.0'));
+        $this->assertSame('v2.1.0', HandOver::dueNow($lock));
+        $this->assertNull(HandOver::dueNow([['name' => 'flarum/core', 'version' => 'v2.0.2'], $lock[1]]), 'Flarum 2.0: the hand-over rides with "Update Flarum"');
+        $this->assertNull(HandOver::dueNow(array_merge($lock, [['name' => HandOver::EXTENSION_MANAGER, 'version' => 'v2.1.0']])));
+    }
+
     public function test_the_extension_manager_is_required_at_the_targets_own_line(): void
     {
         $this->assertSame('^2.1.0-beta.3', HandOver::requirement('v2.1.0-beta.3'));
@@ -64,6 +90,19 @@ class CoreHandOverPlanTest extends TestCase
 
         $this->assertSame(['flarum/core' => '^2.0', 'fof/pwa' => '^2.0', HandOver::EXTENSION_MANAGER => '^2.1'], $this->plan($json, '2.1.0')['require']);
         $this->assertSame($json['require'], $this->plan($json, '')['require'], 'no yes, no edit');
+    }
+
+    public function test_an_extension_manager_requirement_is_kept_only_when_it_admits_the_target(): void
+    {
+        $require = fn (string $constraint, string $target) => HandOver::edit(['require' => [HandOver::MILLWRIGHT => '*', HandOver::EXTENSION_MANAGER => $constraint]], $target)['require'];
+
+        $this->assertSame([HandOver::EXTENSION_MANAGER => '*'], $require('*', '2.1.0'));
+        $this->assertSame([HandOver::EXTENSION_MANAGER => '^2.0'], $require('^2.0', '2.1.0'));
+        $this->assertSame([HandOver::EXTENSION_MANAGER => '^2.1'], $require('2.0.1', '2.1.0'), 'an exact pin fails the resolve');
+        $this->assertSame([HandOver::EXTENSION_MANAGER => '^2.1'], $require('~2.0.0', '2.1.0'));
+        $this->assertSame([HandOver::EXTENSION_MANAGER => '^2.1'], $require('v2.0.1@beta', 'v2.1.0'));
+        $this->assertSame([HandOver::EXTENSION_MANAGER => '^2.1'], $require('not a constraint', '2.1.0'));
+        $this->assertSame([HandOver::EXTENSION_MANAGER => '^2.1.0-beta.5'], $require('*', 'v2.1.0-beta.5'), 'only its own constraint picks a beta');
     }
 
     public function test_the_agreement_survives_being_written_down_and_reaches_the_steps(): void

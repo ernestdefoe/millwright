@@ -12,6 +12,7 @@ use ErnestDefoe\Millwright\Plan\Change;
 use ErnestDefoe\Millwright\Plan\CoreSubclasses;
 use ErnestDefoe\Millwright\Plan\HandOver;
 use ErnestDefoe\Millwright\Run\Drivers;
+use ErnestDefoe\Millwright\Run\HandOverUndone;
 use ErnestDefoe\Millwright\Run\Reverted;
 use ErnestDefoe\Millwright\Run\Run;
 use ErnestDefoe\Millwright\Run\Steps;
@@ -280,25 +281,37 @@ class ComposerSteps implements Steps
         }
 
         return function () use ($core, $handOver, $plan): string {
-            $handOverNotes = $handOver ? fn (): string => $this->handOver() : null;
+            // Read before the bridge migrates: Flarum 2.1's migrate re-saves the list without missing extensions.
+            $enabledBefore = (string) $this->run->forum->settings->get('extensions_enabled', '[]');
+            $handOverNotes = $handOver ? fn (): string => $this->handOver($enabledBefore) : null;
+
+            $guard = fn () => (new Swapper($this->run->translator, $this->applier, $this->run->journal, $this->run->vendor()))->guard($plan);
 
             // A hand-over finishes inside the bridge: if it cannot, the bridge puts everything back.
             if ($core) {
-                return $this->finaliser->bridgeCore($handOverNotes, fn () => (new Swapper($this->run->translator, $this->applier, $this->run->journal, $this->run->vendor()))->guard($plan));
+                return $this->finaliser->bridgeCore($handOverNotes, $guard);
             }
 
-            return $handOverNotes !== null ? $handOverNotes() : '';
+            // Alone, on a forum already on Flarum 2.1: protected the same way.
+            return $handOverNotes !== null ? $this->finaliser->bridgeHandOver($handOverNotes, $guard) : '';
         };
     }
 
     /** Flarum's Extension Manager enabled in Millwright's place, and the run finished here (HandOverFinish). */
-    protected function handOver(): string
+    protected function handOver(string $before): string
     {
         $settings = $this->run->forum->settings;
         $enabled = json_decode((string) $settings->get('extensions_enabled', '[]'), true);
         $settings->set('extensions_enabled', json_encode(HandOver::enabled(is_array($enabled) ? array_values($enabled) : [])));
 
-        return $this->run->translator->trans('ernestdefoe-millwright.api.composer.handed_over').'. '.$this->finaliser->finishHandOver();
+        $finished = $this->finaliser->finishHandOver();
+
+        // What an undo from the Extension Manager puts back (Run\HandOverUndone).
+        if ($this->run->storagePath !== '') {
+            HandOverUndone::remember($this->run->storagePath, $this->run->runId(), $before);
+        }
+
+        return $this->run->translator->trans('ernestdefoe-millwright.api.composer.handed_over').'. '.$finished;
     }
 
     /** @param list<Change> $plan */

@@ -66,6 +66,7 @@ class CoreController implements RequestHandlerInterface
                 'newest' => $newest = $this->newestCore(),
                 'prerelease' => $this->prerelease($current, $newest),
                 'preflight' => null,
+                'handOverNow' => $this->handOverNow($packages),
             ]);
         }
 
@@ -107,7 +108,20 @@ class CoreController implements RequestHandlerInterface
             'current' => $current,
             'newest' => $newest,
             'preflight' => $preflight,
+            'handOverNow' => $this->handOverNow($packages),
         ]);
+    }
+
+    /**
+     * Already on Flarum 2.1 with Millwright still here (Flarum updated by hand,
+     * or beside Flarum 2.0's Extension Manager): the hand-over is offered on
+     * its own, since no Flarum update is left to carry it.
+     *
+     * @param list<array<string,mixed>> $packages
+     */
+    protected function handOverNow(array $packages): bool
+    {
+        return HandOver::dueNow($packages) !== null;
     }
 
     /**

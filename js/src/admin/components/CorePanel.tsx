@@ -61,6 +61,8 @@ export default class CorePanel extends Component<CoreAttrs> {
   private checking = false;
   private failed = false;
   private seenCheck: number | null = null;
+  /** On Flarum 2.1 already, with Millwright still here: the hand-over has no Flarum update to ride along with. */
+  private handOverNow = false;
 
   oninit(vnode: Mithril.Vnode<CoreAttrs, this>) {
     super.oninit(vnode);
@@ -131,6 +133,7 @@ export default class CorePanel extends Component<CoreAttrs> {
               : app.translator.trans('ernestdefoe-millwright.admin.updater.core.current')}
           </div>
         ) : null}
+        {this.handOverNow ? this.handOverRow() : null}
         {[this.summary(), this.rows()].filter(Boolean)}
 
         {this.prerelease ? this.prereleaseRow(this.prerelease) : null}
@@ -334,6 +337,34 @@ export default class CorePanel extends Component<CoreAttrs> {
     });
   }
 
+  /**
+   * Flarum 2.1 is here and Millwright still is (Flarum updated by hand, or Flarum 2.0's own Extension Manager was
+   * beside it): "No newer Flarum" alone left nothing to do (Claudius, discuss.flarum.org d/40745).
+   */
+  handOverRow() {
+    const label = app.translator.trans('ernestdefoe-millwright.admin.updater.core.hand_over_now_button');
+
+    return (
+      <div className="Millwright-coreHandOver Millwright-coreHandOver--now">
+        <p>{app.translator.trans('ernestdefoe-millwright.admin.updater.core.hand_over_now', { version: this.current })}</p>
+        <Button
+          className="Button Button--primary"
+          disabled={this.attrs.starting}
+          onclick={() =>
+            confirmAction({
+              title: label,
+              message: <p>{app.translator.trans('ernestdefoe-millwright.admin.updater.core.hand_over_now_confirm')}</p>,
+              confirmText: label,
+              onconfirm: () => this.attrs.onbegin(['flarum/extension-manager', 'ernestdefoe/millwright'], true, false),
+            })
+          }
+        >
+          {label}
+        </Button>
+      </div>
+    );
+  }
+
   /** Blocked extensions, for the version the pre-flight is about. */
   blockedFor(target: string): boolean {
     return this.preflight?.target === target && this.blocked() > 0;
@@ -363,6 +394,7 @@ export default class CorePanel extends Component<CoreAttrs> {
         this.current = data.current;
         this.newest = data.newest || null;
         this.prerelease = data.prerelease || null;
+        this.handOverNow = !!data.handOverNow;
         // The stable release first; the pre-release when it is the only choice.
         this.selected = this.newest?.to || this.prerelease?.to || null;
         // A pre-flight belongs to the version it was run against.
