@@ -71,8 +71,9 @@ class HandOverUndone
 
             $note['enabledRestored'] = true;
             StateFile::write($path, $note);
-        } catch (Throwable) {
-            // The admin page reports what is left; a request must never fail for this.
+        } catch (Throwable $e) {
+            // Nothing is booted to log with yet, and a request must never fail for this: PHP's own log.
+            error_log('[millwright] could not put the enabled extensions back after the hand-over was undone: '.$e->getMessage());
         }
     }
 

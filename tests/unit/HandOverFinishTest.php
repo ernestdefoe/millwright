@@ -94,29 +94,14 @@ class HandOverFinishTest extends TestCase
     }
 
     /**
-     * "Your forum is working" only when its pages can be built on the new Flarum: a bundle missing from the
-     * manifest after the rebuild means a stylesheet or script failed to compile (irmmr/flarum-ext-rtl on 2.1),
-     * and the hand-over must throw so the bridge puts everything back.
+     * "Your forum is working" only when its pages can be built on the new Flarum: a bundle with no revision
+     * after the rebuild means a stylesheet or script failed to compile (irmmr/flarum-ext-rtl on 2.1), and the
+     * hand-over must throw so the bridge puts everything back.
+     *
+     * Read from Flarum 2's revisions table: it writes no manifest, and reading only the file failed every
+     * hand-over on a forum that never ran Flarum 1.
      */
     public function test_a_hand_over_never_finishes_over_pages_that_cannot_be_built(): void
-    {
-        $p = $this->dir.'/project';
-        $run = $this->context();
-        $run->forum->container->instance(Paths::class, new Paths(['base' => $p, 'public' => "$p/public", 'storage' => "$p/storage", 'vendor' => "$p/vendor"]));
-        $finish = new HandOverFinish($run, new Client());
-        $all = $run->composer->processes() ? ['forum.js', 'forum.css', 'admin.js', 'admin.css'] : ['forum.js', 'forum.css'];
-
-        file_put_contents("$p/public/assets/rev-manifest.json", json_encode(array_fill_keys($all, 'abc')));
-        (fn () => $this->assertFrontendBuilds())->call($finish);
-
-        file_put_contents("$p/public/assets/rev-manifest.json", json_encode(['forum.js' => 'abc']));
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('forum.css');
-        (fn () => $this->assertFrontendBuilds())->call($finish);
-    }
-
-    /* Flarum 2 records revisions in a table and writes no manifest: read from the file only, every hand-over on a forum that never ran Flarum 1 failed here. */
-    public function test_the_bundles_are_read_from_flarum_2s_revisions_table(): void
     {
         $p = $this->dir.'/project';
         $run = $this->context();

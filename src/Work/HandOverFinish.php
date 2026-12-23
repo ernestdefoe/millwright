@@ -132,31 +132,21 @@ class HandOverFinish
 
     /**
      * The compiled bundles' revisions. Flarum 2 keeps them in a table
-     * (DatabaseVersioner) and never writes rev-manifest.json, so reading only
-     * the file failed every hand-over on a forum that hadn't kept one from 1.x.
+     * (DatabaseVersioner, every 2.x release) and never writes rev-manifest.json,
+     * so reading the file failed every hand-over on a forum that hadn't kept
+     * one from 1.x.
      *
      * @return array<string,string>
      */
     protected function revisions(): array
     {
-        $db = $this->run->forum->db;
-
-        if ($db->getSchemaBuilder()->hasTable(self::REVISIONS)) {
-            return $db->table(self::REVISIONS)->pluck('revision', 'file')->all();
-        }
-
-        return StateFile::read($this->run->forum->container->make(Paths::class)->public.'/assets/rev-manifest.json');
+        return $this->run->forum->db->table(self::REVISIONS)->pluck('revision', 'file')->all();
     }
 
     /** With no revision recorded, the next request compiles every bundle on the new code (RevisionCompiler::getUrl). */
     protected function forgetRevisions(string $manifest): void
     {
-        $db = $this->run->forum->db;
-
-        if ($db->getSchemaBuilder()->hasTable(self::REVISIONS)) {
-            $db->table(self::REVISIONS)->delete();
-        }
-
+        $this->run->forum->db->table(self::REVISIONS)->delete();
         @unlink($manifest);
     }
 

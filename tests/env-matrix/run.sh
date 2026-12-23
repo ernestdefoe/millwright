@@ -340,10 +340,11 @@ YML
   roll_back "$(api_key)"
 }
 
+# The newest Flarum 2.0 zip: from 2.1 the zip ships Flarum's Extension Manager, which replaces Millwright.
 latest_zip() {
   local v
   v=$(curl -s https://api.github.com/repos/flarum/installation-packages/contents/packages/v2.x \
-    | grep -o '"name": *"v2[^"]*"' | sed 's/.*"\(v2[^"]*\)"/\1/' | sort -V | tail -1)
+    | grep -o '"name": *"v2\.0[^"]*"' | sed 's/.*"\(v2[^"]*\)"/\1/' | sort -V | tail -1)
   [ -n "$v" ] || v=v2.0.0-rc.8
   echo "https://github.com/flarum/installation-packages/raw/main/packages/v2.x/$v/flarum-$v-no-public-dir-php8.4.zip"
 }
