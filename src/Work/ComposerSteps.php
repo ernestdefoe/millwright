@@ -112,7 +112,7 @@ class ComposerSteps implements Steps
     /** One run's steps, with its phases wired to each other. */
     public static function for(RunContext $run, Fetcher $fetcher, Applier $applier, ClientInterface $http, Drivers $drivers): self
     {
-        $planner = new Planner($run, $fetcher);
+        $planner = new Planner($run);
         $site = new SiteCheck($run, $http);
 
         return new self($run, $planner, $fetcher, $applier, $site, new Finaliser($run, $planner, $site, $http), $drivers);
@@ -121,7 +121,7 @@ class ComposerSteps implements Steps
     public function itemsFor(string $phase, Run $run): array
     {
         return match ($phase) {
-            'plan' => ['check the site', 'work out what changes', 'check file permissions'],
+            'plan' => ['check the site', 'work out what changes', SourceOnly::STEP, 'check file permissions'],
             'fetch' => array_map(fn (Change $c) => $c->package, $this->run->downloadable()),
             // One item: see Swapper for why the swaps are not spread over steps.
             'apply' => $this->run->plan() === [] ? [] : [self::SWAP],
@@ -137,7 +137,7 @@ class ComposerSteps implements Steps
              * nothing look exactly like one that did (live box, 2026-10-13).
              */
             // Nothing left after a hand-over finished in its swap step (HandOverFinish).
-            'finalise' => ($this->run->hasPlan() && $this->run->plan() === []) || HandOverFinish::done($this->run->workDir)
+            'finalise' => ($this->run->hasPlan() && $this->run->plan() === [] && ($this->run->planFile()['metadataOnly'] ?? []) === []) || HandOverFinish::done($this->run->workDir)
                 ? []
                 : ['register', 'migrations', 'assets', 'caches', 'code cache', 'check the site again', 'tidy the trash'],
             default => [],
@@ -150,6 +150,7 @@ class ComposerSteps implements Steps
             'plan' => match ($item) {
                 'check the site' => $this->site->baseline(),
                 'check file permissions' => $this->planner->checkPermissions(),
+                SourceOnly::STEP => (new SourceOnly($this->run, $this->fetcher, $this->planner->startFromSaved(...)))->find(),
                 default => $this->planner->resolve(),
             },
             'fetch' => $this->fetchOne($item),

@@ -195,7 +195,7 @@ class CoreBridgeTest extends TestCase
             storagePath: $storage,
         );
         $http = new \GuzzleHttp\Client();
-        $planner = new Planner($run, Fakes::fetcher());
+        $planner = new Planner($run);
 
         return (new Finaliser($run, $planner, new SiteCheck($run, $http), $http))->bridgeCore(null, $guard);
     }

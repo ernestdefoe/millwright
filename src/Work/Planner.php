@@ -31,7 +31,7 @@ class Planner
      */
     protected const RESOLVE_ATTEMPTS = 6;
 
-    public function __construct(protected RunContext $run, protected Fetcher $fetcher)
+    public function __construct(protected RunContext $run)
     {
     }
 
@@ -171,10 +171,8 @@ class Planner
 
         // Every later phase reads the plan; one that was not written would
         // read as "nothing to do" and finish a run that changed composer.lock.
-        if (! StateFile::write($run->workDir.'/plan.json', [
-            'changes' => array_map(fn (Change $c) => $c->toArray(), $changes),
-            'sources' => $diff->sources($after) + (new SourceOnly($run, $this->fetcher, $this->startFromSaved(...)))->archives($diff->withoutArchive($changes, $after)),
-        ])) {
+        // Packages with only a git source are asked about by the next step, SourceOnly::STEP.
+        if (! StateFile::write($run->workDir.'/plan.json', SourceOnly::plan($diff, $changes, $after))) {
             throw new RuntimeException($run->translator->trans('ernestdefoe-millwright.api.composer.plan_write_failed', ['path' => $run->workDir.'/plan.json']));
         }
 

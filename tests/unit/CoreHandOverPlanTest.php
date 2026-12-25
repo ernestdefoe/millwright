@@ -168,7 +168,7 @@ class CoreHandOverPlanTest extends TestCase
     {
         file_put_contents($this->dir.'/composer.json', json_encode($json));
         $composer = new ComposerRunner(EnglishTranslator::make(), $this->dir, __FILE__, $this->dir.'/home');
-        (new Planner(Fakes::run($this->dir, $composer, ['flarum/core'], installPath: $this->dir, handOver: $handOver), Fakes::fetcher()))->editRequirements();
+        (new Planner(Fakes::run($this->dir, $composer, ['flarum/core'], installPath: $this->dir, handOver: $handOver)))->editRequirements();
 
         return json_decode((string) file_get_contents($this->dir.'/composer.json'), true);
     }

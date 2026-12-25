@@ -132,12 +132,6 @@ class Fakes
         return new \ErnestDefoe\Millwright\Run\Drivers(EnglishTranslator::make(), $factory, new \Psr\Log\NullLogger());
     }
 
-    /** A Fetcher that never reaches the network. */
-    public static function fetcher(): Fetcher
-    {
-        return new Fetcher(EnglishTranslator::make(), new Client(['handler' => fn () => throw new \RuntimeException('no network in tests')]), sys_get_temp_dir().'/mw-no-staging');
-    }
-
     public static function steps(RunContext $run): ComposerSteps
     {
         return ComposerSteps::for(

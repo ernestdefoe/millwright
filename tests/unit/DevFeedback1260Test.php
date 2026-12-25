@@ -128,7 +128,7 @@ class DevFeedback1260Test extends TestCase
             json_decode((string) file_get_contents($this->dir.'/composer.json'), true), 'v2.1.0-beta.3', ['flarum/core', 'fof/pwa']
         ), installPath: $this->dir);
 
-        (new Planner($run, Fakes::fetcher()))->editRequirements();
+        (new Planner($run))->editRequirements();
         $json = json_decode((string) file_get_contents($this->dir.'/composer.json'), true);
 
         $this->assertSame(['flarum/core' => '^2.1.0-beta.3', 'fof/pwa' => '^2.0@beta'], $json['require']);
