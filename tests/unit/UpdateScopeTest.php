@@ -138,7 +138,7 @@ class UpdateScopeTest extends TestCase
         file_put_contents($this->dir.'/composer.json', json_encode($composerJson));
 
         $composer = new ComposerRunner(EnglishTranslator::make(), $this->dir, __FILE__, $this->dir.'/home');
-        $steps = new Planner(Fakes::run($this->dir, $composer, $requested, installPath: $this->dir));
+        $steps = new Planner(Fakes::run($this->dir, $composer, $requested, installPath: $this->dir), Fakes::fetcher());
         $reflection = new ReflectionClass($steps);
 
         return $reflection->getMethod('whyNothingMoved')->invoke($steps);

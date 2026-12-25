@@ -54,7 +54,7 @@ class StateWritesTest extends TestCase
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('does not say which packages');
-        (new Planner(Fakes::run($this->dir, $composer, [], installPath: $this->dir)))->resolve();
+        (new Planner(Fakes::run($this->dir, $composer, [], installPath: $this->dir), Fakes::fetcher()))->resolve();
     }
 
     /** Without a baseline, every migration ever run would look new and undo would reverse them all. */

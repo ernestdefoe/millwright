@@ -112,7 +112,7 @@ class ComposerSteps implements Steps
     /** One run's steps, with its phases wired to each other. */
     public static function for(RunContext $run, Fetcher $fetcher, Applier $applier, ClientInterface $http, Drivers $drivers): self
     {
-        $planner = new Planner($run);
+        $planner = new Planner($run, $fetcher);
         $site = new SiteCheck($run, $http);
 
         return new self($run, $planner, $fetcher, $applier, $site, new Finaliser($run, $planner, $site, $http), $drivers);

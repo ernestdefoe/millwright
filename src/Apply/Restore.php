@@ -192,7 +192,7 @@ class Restore
             // put back — with a Composer that lives in this same vendor/,
             // which is how an update took wowcraft.online down. Synced
             // from the restored lock, install only rebuilds the autoloader.
-            (new InstalledRecord($this->translator, $this->basePath))->syncFromLock();
+            (new InstalledRecord($this->translator, $this->basePath, $this->workDirRoot))->syncFromLock();
 
             $result = $this->composer->run(['install', '--no-scripts']);
 
