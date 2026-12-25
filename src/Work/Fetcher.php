@@ -205,7 +205,6 @@ class Fetcher
             throw $this->tooLarge($url);
         }
 
-
         if ($code === 0 || $code >= 400) {
             @unlink($tmp);
 
